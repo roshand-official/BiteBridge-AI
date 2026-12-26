@@ -79,6 +79,8 @@ export function createProfileRouter(env: ApiEnv, prisma: PrismaClient): Router {
           const hasProfileUpdates =
             body.city !== undefined ||
             body.address !== undefined ||
+            body.lat !== undefined ||
+            body.lng !== undefined ||
             body.diet !== undefined ||
             body.allergens !== undefined ||
             body.budget !== undefined;
@@ -89,6 +91,8 @@ export function createProfileRouter(env: ApiEnv, prisma: PrismaClient): Router {
                 data: {
                   ...(body.city !== undefined ? { city: body.city } : {}),
                   ...(body.address !== undefined ? { address: body.address } : {}),
+                  ...(body.lat !== undefined ? { lat: body.lat } : {}),
+                  ...(body.lng !== undefined ? { lng: body.lng } : {}),
                   ...(body.diet !== undefined ? { diet: body.diet } : {}),
                   ...(body.allergens !== undefined ? { allergens: body.allergens } : {}),
                   ...(body.budget !== undefined ? { budget: body.budget } : {}),

@@ -1,4 +1,11 @@
 export {
+  calculateDeliveryEta,
+  haversineDistanceKm,
+  type Coordinates,
+  type DeliveryEtaResult,
+} from "./eta.js";
+
+export {
   buildMenuDishWhere,
   buildRestaurantSearchWhere,
   checkDishCartEligibility,

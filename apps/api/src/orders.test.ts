@@ -34,6 +34,8 @@ async function registerUser(opts: {
   allergens?: string[];
   budget?: number;
   address?: string;
+  lat?: number;
+  lng?: number;
 }): Promise<{ token: string; userId: string }> {
   const email = `${opts.prefix}.${randomUUID()}@bitebridge.test`.toLowerCase();
   createdEmails.push(email);
@@ -47,6 +49,9 @@ async function registerUser(opts: {
       password: "StrongPassword123!",
       city: "Bengaluru",
       address: opts.address ?? "42 Indiranagar, Bengaluru",
+      ...(opts.lat !== undefined && opts.lng !== undefined
+        ? { lat: opts.lat, lng: opts.lng }
+        : {}),
       diet: opts.diet,
       allergens: opts.allergens ?? [],
       ...(opts.budget !== undefined ? { budget: opts.budget } : {}),
@@ -584,5 +589,86 @@ describe("BiteBridge Commerce API — Order Preview, Confirmation & Placement", 
       headers: { Authorization: `Bearer ${owner.token}` },
     });
     assert.equal(cancelAgain.status, 409);
+  });
+
+  it("calculates distance-based ETA on preview, persists exact ETA on placement, and returns stored ETA on tracking", async () => {
+    // User WITH coordinates (~5 km from restOpenId 12.9716, 77.5946)
+    const userWithCoords = await registerUser({
+      prefix: "etacoords",
+      diet: "veg",
+      budget: 1000,
+      lat: 12.9784,
+      lng: 77.6408,
+    });
+
+    assert.equal((await addCartItem(userWithCoords.token, dishIds.vegJain, 1)).status, 200);
+    const prevRes = await previewOrder(userWithCoords.token);
+    assert.equal(prevRes.status, 200);
+    const preview = (await prevRes.json()) as {
+      confirmationId: string;
+      estimatedPrepMinutes: number;
+      estimatedTravelMinutes: number | null;
+      estimatedTotalMinutes: number | null;
+      distanceKm: number | null;
+      etaBasis: string;
+    };
+
+    assert.equal(preview.etaBasis, "haversine_estimate");
+    assert.equal(preview.estimatedPrepMinutes, 15);
+    assert.ok(typeof preview.estimatedTravelMinutes === "number" && preview.estimatedTravelMinutes >= 5);
+    assert.equal(
+      preview.estimatedTotalMinutes,
+      preview.estimatedPrepMinutes + preview.estimatedTravelMinutes!,
+    );
+    assert.ok(typeof preview.distanceKm === "number" && preview.distanceKm > 0);
+
+    const placeRes = await placeOrder(userWithCoords.token, preview.confirmationId);
+    assert.equal(placeRes.status, 201);
+    const placed = (await placeRes.json()) as {
+      id: string;
+      estimatedPrepMinutes: number | null;
+      estimatedTravelMinutes: number | null;
+      estimatedTotalMinutes: number | null;
+      distanceKm: number | null;
+      etaBasis: string | null;
+    };
+    assert.equal(placed.estimatedPrepMinutes, preview.estimatedPrepMinutes);
+    assert.equal(placed.estimatedTravelMinutes, preview.estimatedTravelMinutes);
+    assert.equal(placed.estimatedTotalMinutes, preview.estimatedTotalMinutes);
+    assert.equal(placed.distanceKm, preview.distanceKm);
+    assert.equal(placed.etaBasis, preview.etaBasis);
+
+    // Mutate user coordinates after placement -> tracking must return stored ETA, not recalculated
+    await fetch(`${baseUrl}/profile`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${userWithCoords.token}`,
+      },
+      body: JSON.stringify({ lat: 28.6139, lng: 77.209 }),
+    });
+
+    const trackRes = await fetch(`${baseUrl}/orders/${placed.id}`, {
+      headers: { Authorization: `Bearer ${userWithCoords.token}` },
+    });
+    assert.equal(trackRes.status, 200);
+    const tracked = (await trackRes.json()) as typeof placed;
+    assert.equal(tracked.estimatedTotalMinutes, placed.estimatedTotalMinutes);
+    assert.equal(tracked.distanceKm, placed.distanceKm);
+    assert.equal(tracked.etaBasis, "haversine_estimate");
+
+    // User WITHOUT coordinates -> prep-only fallback
+    const userNoCoords = await registerUser({
+      prefix: "etanocoords",
+      diet: "veg",
+      budget: 1000,
+    });
+    assert.equal((await addCartItem(userNoCoords.token, dishIds.vegJain, 1)).status, 200);
+    const prevNoCoords = (await (await previewOrder(userNoCoords.token)).json()) as typeof preview;
+    assert.equal(prevNoCoords.estimatedPrepMinutes, 15);
+    assert.equal(prevNoCoords.estimatedTravelMinutes, null);
+    assert.equal(prevNoCoords.estimatedTotalMinutes, null);
+    assert.equal(prevNoCoords.distanceKm, null);
+    assert.equal(prevNoCoords.etaBasis, "prep_only_no_user_coordinates");
   });
 });

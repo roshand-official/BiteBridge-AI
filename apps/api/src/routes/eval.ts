@@ -44,6 +44,8 @@ export function createEvalRouter(env: ApiEnv, prisma: PrismaClient): Router {
               allergens: uniqueAllergens,
               city: body.city,
               budget: body.budget ?? null,
+              lat: body.lat ?? null,
+              lng: body.lng ?? null,
             },
           });
 

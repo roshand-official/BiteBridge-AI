@@ -3,7 +3,9 @@ import { describe, it } from "node:test";
 import {
   buildMenuDishWhere,
   buildRestaurantSearchWhere,
+  calculateDeliveryEta,
   checkDishCartEligibility,
+  haversineDistanceKm,
   isDishEligibleForProfile,
   resolveEffectiveMenuConstraints,
   validateCartForOrder,
@@ -15,11 +17,14 @@ import {
 } from "./utils/confirmation.js";
 import {
   AddCartItemRequestSchema,
+  EvalTokenRequestSchema,
   MAX_CART_ITEM_QUANTITY,
   PlaceOrderRequestSchema,
+  RegisterRequestSchema,
   RestaurantMenuQuerySchema,
   RestaurantSearchQuerySchema,
   UpdateCartItemRequestSchema,
+  UpdateProfileRequestSchema,
 } from "@bitebridge/shared";
 
 describe("Task 2 Guardrails & Query Validation (Unit)", () => {
@@ -213,5 +218,108 @@ describe("Task 2 Guardrails & Query Validation (Unit)", () => {
       profile: { diet: "veg", allergens: [], budget: null },
     });
     assert.equal(emptyValidation.ok, false);
+  });
+
+  it("calculates Haversine distance, minimum 5-minute travel, total ETA, missing-coordinate fallback, and coordinate validation", () => {
+    const straightKm = haversineDistanceKm(
+      { lat: 12.9716, lng: 77.5946 },
+      { lat: 12.9784, lng: 77.6408 },
+    );
+    assert.ok(straightKm > 4.9 && straightKm < 5.3);
+
+    const etaWithCoords = calculateDeliveryEta({
+      estimatedPrepMinutes: 15,
+      restaurantCoords: { lat: 12.9716, lng: 77.5946 },
+      customerCoords: { lat: 12.9784, lng: 77.6408 },
+    });
+    assert.equal(etaWithCoords.etaBasis, "haversine_estimate");
+    assert.equal(etaWithCoords.estimatedPrepMinutes, 15);
+    assert.ok(typeof etaWithCoords.distanceKm === "number" && etaWithCoords.distanceKm > 6);
+    assert.ok(typeof etaWithCoords.estimatedTravelMinutes === "number");
+    assert.equal(
+      etaWithCoords.estimatedTotalMinutes,
+      etaWithCoords.estimatedPrepMinutes + etaWithCoords.estimatedTravelMinutes!,
+    );
+
+    const etaVeryClose = calculateDeliveryEta({
+      estimatedPrepMinutes: 12,
+      restaurantCoords: { lat: 12.9716, lng: 77.5946 },
+      customerCoords: { lat: 12.9716, lng: 77.5946 },
+    });
+    assert.equal(etaVeryClose.estimatedTravelMinutes, 5);
+    assert.equal(etaVeryClose.estimatedTotalMinutes, 17);
+    assert.equal(etaVeryClose.distanceKm, 0);
+    assert.equal(etaVeryClose.etaBasis, "haversine_estimate");
+
+    const etaMissing = calculateDeliveryEta({
+      estimatedPrepMinutes: 20,
+      restaurantCoords: { lat: 12.9716, lng: 77.5946 },
+      customerCoords: { lat: null, lng: null },
+    });
+    assert.deepEqual(etaMissing, {
+      estimatedPrepMinutes: 20,
+      estimatedTravelMinutes: null,
+      estimatedTotalMinutes: null,
+      distanceKm: null,
+      etaBasis: "prep_only_no_user_coordinates",
+    });
+
+    assert.equal(
+      RegisterRequestSchema.safeParse({
+        name: "Test",
+        email: "a@b.com",
+        password: "Password123!",
+        city: "Bengaluru",
+        lat: 12.97,
+        lng: 77.59,
+      }).success,
+      true,
+    );
+    assert.equal(
+      RegisterRequestSchema.safeParse({
+        name: "Test",
+        email: "a@b.com",
+        password: "Password123!",
+        city: "Bengaluru",
+        lat: 12.97,
+      }).success,
+      false,
+    );
+    assert.equal(
+      RegisterRequestSchema.safeParse({
+        name: "Test",
+        email: "a@b.com",
+        password: "Password123!",
+        city: "Bengaluru",
+        lat: 91,
+        lng: 77.59,
+      }).success,
+      false,
+    );
+    assert.equal(
+      UpdateProfileRequestSchema.safeParse({ lat: 12.97, lng: 181 }).success,
+      false,
+    );
+    assert.equal(
+      UpdateProfileRequestSchema.safeParse({ lat: null, lng: null }).success,
+      true,
+    );
+    assert.equal(
+      EvalTokenRequestSchema.safeParse({
+        diet: "veg",
+        city: "Bengaluru",
+        lat: -90,
+        lng: 180,
+      }).success,
+      true,
+    );
+    assert.equal(
+      EvalTokenRequestSchema.safeParse({
+        diet: "veg",
+        city: "Bengaluru",
+        lng: 77.59,
+      }).success,
+      false,
+    );
   });
 });

@@ -70,6 +70,12 @@ function formatCartPreviewText(preview: Record<string, unknown>, extraPrompt: st
   }>;
   const subtotal = Number(preview.subtotal ?? 0);
   const prep = Number(preview.estimatedPrepMinutes ?? 0);
+  const totalEta = preview.estimatedTotalMinutes as number | null | undefined;
+  const travelEta = preview.estimatedTravelMinutes as number | null | undefined;
+  const etaSummary =
+    typeof totalEta === "number" && typeof travelEta === "number"
+      ? `Total ETA: ${totalEta} mins (${prep}m prep + ${travelEta}m travel)`
+      : `Estimated prep: ${prep} mins (travel ETA unavailable without customer coordinates)`;
 
   const lines = [
     `Order Preview — ${sanitizeUntrustedText(restaurant?.name ?? "Restaurant")} (${sanitizeUntrustedText(restaurant?.city ?? "")}):`,
@@ -77,7 +83,7 @@ function formatCartPreviewText(preview: Record<string, unknown>, extraPrompt: st
       (i) =>
         `- ${i.quantity}x ${sanitizeUntrustedText(i.dishName)} @ ₹${i.unitPrice} = ₹${i.lineTotal}`,
     ),
-    `Subtotal: ₹${subtotal} | Estimated prep: ${prep} mins`,
+    `Subtotal: ₹${subtotal} | ${etaSummary}`,
     extraPrompt,
   ];
   return lines.join("\n");

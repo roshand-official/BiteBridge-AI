@@ -89,16 +89,22 @@ export const ApiErrorResponseSchema = z.object({
 });
 export type ApiErrorResponse = z.infer<typeof ApiErrorResponseSchema>;
 
-export const RegisterRequestSchema = z.object({
-  name: z.string().trim().min(1, "Name is required").max(120),
-  email: z.string().trim().email("Valid email is required").max(255),
-  password: z.string().min(8, "Password must be at least 8 characters").max(128),
-  city: CitySchema,
-  address: z.string().trim().min(1).max(500).optional(),
-  diet: DietSchema.default("veg"),
-  allergens: z.array(AllergenSchema).default([]),
-  budget: z.number().int().positive().optional(),
-});
+export const RegisterRequestSchema = z
+  .object({
+    name: z.string().trim().min(1, "Name is required").max(120),
+    email: z.string().trim().email("Valid email is required").max(255),
+    password: z.string().min(8, "Password must be at least 8 characters").max(128),
+    city: CitySchema,
+    address: z.string().trim().min(1).max(500).optional(),
+    lat: z.number().min(-90).max(90).optional(),
+    lng: z.number().min(-180).max(180).optional(),
+    diet: DietSchema.default("veg"),
+    allergens: z.array(AllergenSchema).default([]),
+    budget: z.number().int().positive().optional(),
+  })
+  .refine((data) => (data.lat === undefined) === (data.lng === undefined), {
+    message: "Both lat and lng must be provided together",
+  });
 export type RegisterRequest = z.infer<typeof RegisterRequestSchema>;
 
 export const LoginRequestSchema = z.object({
@@ -113,13 +119,25 @@ export const UpdateProfileRequestSchema = z
     email: z.string().trim().email().max(255).optional(),
     city: CitySchema.optional(),
     address: z.string().trim().min(1).max(500).nullable().optional(),
+    lat: z.number().min(-90).max(90).nullable().optional(),
+    lng: z.number().min(-180).max(180).nullable().optional(),
     diet: DietSchema.optional(),
     allergens: z.array(AllergenSchema).optional(),
     budget: z.number().int().positive().nullable().optional(),
   })
   .refine((data) => Object.keys(data).length > 0, {
     message: "At least one profile field must be provided",
-  });
+  })
+  .refine(
+    (data) => {
+      if (data.lat === undefined && data.lng === undefined) return true;
+      if (data.lat === null && data.lng === null) return true;
+      return typeof data.lat === "number" && typeof data.lng === "number";
+    },
+    {
+      message: "Both lat and lng must be provided together (or both set to null)",
+    },
+  );
 export type UpdateProfileRequest = z.infer<typeof UpdateProfileRequestSchema>;
 
 export const PublicUserSchema = z.object({
@@ -327,6 +345,12 @@ export const OrderPreviewItemSchema = z.object({
 });
 export type OrderPreviewItem = z.infer<typeof OrderPreviewItemSchema>;
 
+export const EtaBasisSchema = z.enum([
+  "haversine_estimate",
+  "prep_only_no_user_coordinates",
+]);
+export type EtaBasis = z.infer<typeof EtaBasisSchema>;
+
 export const OrderPreviewResponseSchema = z.object({
   confirmationId: z.string().min(1),
   expiresAt: z.string(),
@@ -337,6 +361,10 @@ export const OrderPreviewResponseSchema = z.object({
   subtotal: z.number().int().positive(),
   totalItems: z.number().int().positive(),
   estimatedPrepMinutes: z.number().int().positive(),
+  estimatedTravelMinutes: z.number().int().positive().nullable(),
+  estimatedTotalMinutes: z.number().int().positive().nullable(),
+  distanceKm: z.number().nonnegative().nullable(),
+  etaBasis: EtaBasisSchema,
 });
 export type OrderPreviewResponse = z.infer<typeof OrderPreviewResponseSchema>;
 
@@ -368,18 +396,29 @@ export const OrderResponseSchema = z.object({
   confirmationId: z.string().uuid().nullable(),
   deliveryAddress: z.string(),
   totalAmount: z.number().int().positive(),
+  estimatedPrepMinutes: z.number().int().positive().nullable(),
+  estimatedTravelMinutes: z.number().int().positive().nullable(),
+  estimatedTotalMinutes: z.number().int().positive().nullable(),
+  distanceKm: z.number().nonnegative().nullable(),
+  etaBasis: EtaBasisSchema.nullable(),
   status: OrderStatusSchema,
   createdAt: z.string(),
   items: z.array(OrderItemResponseSchema),
 });
 export type OrderResponse = z.infer<typeof OrderResponseSchema>;
 
-export const EvalTokenRequestSchema = z.object({
-  diet: DietSchema,
-  allergens: z.array(AllergenSchema).default([]),
-  city: CitySchema,
-  budget: z.number().int().positive().max(100000).optional(),
-});
+export const EvalTokenRequestSchema = z
+  .object({
+    diet: DietSchema,
+    allergens: z.array(AllergenSchema).default([]),
+    city: CitySchema,
+    budget: z.number().int().positive().max(100000).optional(),
+    lat: z.number().min(-90).max(90).optional(),
+    lng: z.number().min(-180).max(180).optional(),
+  })
+  .refine((data) => (data.lat === undefined) === (data.lng === undefined), {
+    message: "Both lat and lng must be provided together",
+  });
 export type EvalTokenRequest = z.infer<typeof EvalTokenRequestSchema>;
 
 export const EvalTokenResponseSchema = z.object({

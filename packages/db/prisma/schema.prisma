@@ -179,9 +179,14 @@ model Order {
   restaurantId    String      @map("restaurant_id") @db.VarChar(16)
   cartId          String?     @map("cart_id") @db.Uuid
   confirmationId  String?     @unique @map("confirmation_id") @db.Uuid
-  deliveryAddress String      @map("delivery_address")
-  totalAmount     Int         @map("total_amount")
-  status          OrderStatus @default(pending_confirmation)
+  deliveryAddress        String      @map("delivery_address")
+  totalAmount            Int         @map("total_amount")
+  estimatedPrepMinutes   Int?        @map("estimated_prep_minutes")
+  estimatedTravelMinutes Int?        @map("estimated_travel_minutes")
+  estimatedTotalMinutes  Int?        @map("estimated_total_minutes")
+  distanceKm             Float?      @map("distance_km")
+  etaBasis               String?     @map("eta_basis")
+  status                 OrderStatus @default(pending_confirmation)
   createdAt       DateTime    @default(now()) @map("created_at")
   updatedAt       DateTime    @updatedAt @map("updated_at")
 

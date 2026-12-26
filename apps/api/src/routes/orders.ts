@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { validateCartForOrder } from "@bitebridge/core";
+import { calculateDeliveryEta, validateCartForOrder } from "@bitebridge/core";
 import type { PrismaClient } from "@bitebridge/db";
 import {
   OrderParamsSchema,
@@ -30,7 +30,7 @@ export function createOrdersRouter(env: ApiEnv, prisma: PrismaClient): Router {
       const [profile, cart] = await Promise.all([
         prisma.userProfile.findUnique({
           where: { userId },
-          select: { diet: true, allergens: true, budget: true },
+          select: { diet: true, allergens: true, budget: true, lat: true, lng: true },
         }),
         prisma.cart.findFirst({
           where: { userId, status: "active" },
@@ -80,6 +80,12 @@ export function createOrdersRouter(env: ApiEnv, prisma: PrismaClient): Router {
         },
       });
 
+      const eta = calculateDeliveryEta({
+        estimatedPrepMinutes: validation.summary.estimatedPrepMinutes,
+        restaurantCoords: { lat: restaurant.lat, lng: restaurant.lng },
+        customerCoords: { lat: profile.lat, lng: profile.lng },
+      });
+
       const response: OrderPreviewResponse = {
         confirmationId: rawToken,
         expiresAt: expiresAt.toISOString(),
@@ -89,7 +95,11 @@ export function createOrdersRouter(env: ApiEnv, prisma: PrismaClient): Router {
         items: validation.summary.items,
         subtotal: validation.summary.subtotal,
         totalItems: validation.summary.totalItems,
-        estimatedPrepMinutes: validation.summary.estimatedPrepMinutes,
+        estimatedPrepMinutes: eta.estimatedPrepMinutes,
+        estimatedTravelMinutes: eta.estimatedTravelMinutes,
+        estimatedTotalMinutes: eta.estimatedTotalMinutes,
+        distanceKm: eta.distanceKm,
+        etaBasis: eta.etaBasis,
       };
 
       res.status(200).json(response);
@@ -148,6 +158,8 @@ export function createOrdersRouter(env: ApiEnv, prisma: PrismaClient): Router {
                   budget: true,
                   address: true,
                   city: true,
+                  lat: true,
+                  lng: true,
                 },
               }),
               tx.cart.findFirst({
@@ -249,6 +261,14 @@ export function createOrdersRouter(env: ApiEnv, prisma: PrismaClient): Router {
             });
 
             const deliveryAddress = body.deliveryAddress ?? profile.address ?? profile.city;
+            const eta = calculateDeliveryEta({
+              estimatedPrepMinutes: validation.summary.estimatedPrepMinutes,
+              restaurantCoords: {
+                lat: cart.restaurant!.lat,
+                lng: cart.restaurant!.lng,
+              },
+              customerCoords: { lat: profile.lat, lng: profile.lng },
+            });
 
             return tx.order.create({
               data: {
@@ -258,6 +278,11 @@ export function createOrdersRouter(env: ApiEnv, prisma: PrismaClient): Router {
                 confirmationId: confirmation.id,
                 deliveryAddress,
                 totalAmount: validation.summary.subtotal,
+                estimatedPrepMinutes: eta.estimatedPrepMinutes,
+                estimatedTravelMinutes: eta.estimatedTravelMinutes,
+                estimatedTotalMinutes: eta.estimatedTotalMinutes,
+                distanceKm: eta.distanceKm,
+                etaBasis: eta.etaBasis,
                 status: "PLACED",
                 items: {
                   create: validation.summary.items.map((item) => ({

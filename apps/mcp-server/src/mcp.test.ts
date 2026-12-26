@@ -430,7 +430,7 @@ describe("BiteBridge Official MCP Server (Streamable HTTP)", () => {
     }
   });
 
-  it("authenticates against /mcp using a token issued by POST /api/eval/token", async () => {
+  it("authenticates against /mcp using a token issued by POST /api/eval/token and exposes consistent ETA on preview & track", async () => {
     const evalRes = await fetch(`${apiBaseUrl}/api/eval/token`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -438,7 +438,9 @@ describe("BiteBridge Official MCP Server (Streamable HTTP)", () => {
         diet: "eggetarian",
         allergens: ["peanut"],
         city: "Bengaluru",
-        budget: 400,
+        budget: 1000,
+        lat: 12.9784,
+        lng: 77.6408,
       }),
     });
     assert.equal(evalRes.status, 201);
@@ -462,6 +464,52 @@ describe("BiteBridge Official MCP Server (Streamable HTTP)", () => {
         (parseToolJson(nonvegRes) as { error: { code: string } }).error.code,
         "DIETARY_RESTRICTION",
       );
+
+      // Add safe dish, preview_order, place_order, track_order -> ETA matches across preview and track
+      assert.equal(
+        Boolean(
+          (
+            await client.callTool({
+              name: "add_to_cart",
+              arguments: { dishId: safeVegJainDish.id, quantity: 1 },
+            })
+          ).isError,
+        ),
+        false,
+      );
+
+      const preview = parseToolJson(
+        await client.callTool({ name: "preview_order", arguments: {} }),
+      ) as {
+        confirmationId: string;
+        estimatedPrepMinutes: number;
+        estimatedTravelMinutes: number;
+        estimatedTotalMinutes: number;
+        etaBasis: string;
+      };
+      assert.equal(preview.etaBasis, "haversine_estimate");
+      assert.equal(
+        preview.estimatedTotalMinutes,
+        preview.estimatedPrepMinutes + preview.estimatedTravelMinutes,
+      );
+
+      const placed = parseToolJson(
+        await client.callTool({
+          name: "place_order",
+          arguments: { confirmationId: preview.confirmationId },
+        }),
+      ) as { id: string; estimatedTotalMinutes: number; etaBasis: string };
+      assert.equal(placed.estimatedTotalMinutes, preview.estimatedTotalMinutes);
+      assert.equal(placed.etaBasis, "haversine_estimate");
+
+      const tracked = parseToolJson(
+        await client.callTool({
+          name: "track_order",
+          arguments: { orderId: placed.id },
+        }),
+      ) as { estimatedTotalMinutes: number; etaBasis: string };
+      assert.equal(tracked.estimatedTotalMinutes, preview.estimatedTotalMinutes);
+      assert.equal(tracked.etaBasis, "haversine_estimate");
     } finally {
       await transport.close();
       await client.close();

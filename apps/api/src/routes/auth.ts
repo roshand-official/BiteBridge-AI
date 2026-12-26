@@ -49,6 +49,8 @@ export function createAuthRouter(env: ApiEnv, prisma: PrismaClient): Router {
               userId: user.id,
               city: body.city,
               address: body.address ?? null,
+              lat: body.lat ?? null,
+              lng: body.lng ?? null,
               diet: body.diet,
               allergens: body.allergens,
               budget: body.budget ?? null,
