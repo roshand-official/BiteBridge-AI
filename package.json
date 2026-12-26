@@ -1,0 +1,25 @@
+{
+  "name": "bitebridge-ai",
+  "version": "0.1.0",
+  "private": true,
+  "description": "BiteBridge AI — AI-powered food ordering platform using MCP",
+  "engines": {
+    "node": ">=22.0.0",
+    "pnpm": ">=9.0.0"
+  },
+  "scripts": {
+    "dev:web": "pnpm --filter @bitebridge/web dev",
+    "dev:api": "pnpm --filter @bitebridge/api dev",
+    "dev:mcp": "pnpm --filter @bitebridge/mcp-server dev",
+    "build": "pnpm -r --workspace-concurrency=1 build",
+    "build:packages": "pnpm --filter \"./packages/*\" build",
+    "build:web": "pnpm --filter @bitebridge/web build",
+    "build:api": "pnpm --filter @bitebridge/api build",
+    "build:mcp": "pnpm --filter @bitebridge/mcp-server build",
+    "typecheck": "pnpm -r typecheck",
+    "db:generate": "pnpm --filter @bitebridge/db generate"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.2"
+  }
+}
