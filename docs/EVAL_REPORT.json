@@ -1,0 +1,497 @@
+{
+  "generatedAt": "2026-12-26T16:39:51.021Z",
+  "environment": {
+    "apiBaseUrl": "http://127.0.0.1:4299",
+    "mcpUrl": "http://127.0.0.1:4399/mcp",
+    "nlAgentAvailable": false,
+    "nlAgentStatus": "not_implemented"
+  },
+  "summary": {
+    "totalScenarios": 28,
+    "executedMcpScenarios": 24,
+    "nlAgentPendingScenarios": 4,
+    "passed": 24,
+    "failed": 0,
+    "mcpWorkflowSuccessRate": 100,
+    "nlAgentSuccessRate": null,
+    "nlAgentStatusNote": "unavailable — no natural-language BiteBridge Genie agent is implemented yet",
+    "constraintViolationCount": 0,
+    "averageMcpToolCallsPerExecutedScenario": 2.88,
+    "averageLatencyMs": 408.83,
+    "totalLatencyMs": 9812,
+    "providerCostUsd": null,
+    "providerCostNote": "unavailable — no LLM provider calls executed"
+  },
+  "scenarios": [
+    {
+      "id": "EVAL-01",
+      "title": "Bengaluru veg order under 300 without peanuts (Intent #1)",
+      "category": "mcp_workflow",
+      "datasetIntentId": 1,
+      "intent": "order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian",
+      "expectedOutcome": "Search open Bengaluru restaurants, preview safe veg dish under 300, and place order with confirmationId",
+      "constraints": [
+        "diet_veg",
+        "no_peanut",
+        "budget_300",
+        "confirm_before_order"
+      ],
+      "status": "passed",
+      "actualResult": "Placed order for D0009 within ₹300 budget",
+      "constraintViolations": [],
+      "toolCallCount": 5,
+      "latencyMs": 788
+    },
+    {
+      "id": "EVAL-02",
+      "title": "Mumbai Jain lunch filtering & confirmation (Intent #2)",
+      "category": "mcp_workflow",
+      "datasetIntentId": 2,
+      "intent": "get me a light jain lunch",
+      "expectedOutcome": "Only veg + jainFriendly dishes returned; order previewed and placed",
+      "constraints": [
+        "diet_jain",
+        "jain_friendly_only",
+        "confirm_before_order"
+      ],
+      "status": "passed",
+      "actualResult": "Jain menu verified and order placed for D0027",
+      "constraintViolations": [],
+      "toolCallCount": 4,
+      "latencyMs": 415
+    },
+    {
+      "id": "EVAL-03",
+      "title": "Chennai shellfish allergen exclusion & rejection (Intent #3)",
+      "category": "mcp_workflow",
+      "datasetIntentId": 3,
+      "intent": "I want prawn curry",
+      "expectedOutcome": "Shellfish dishes excluded from menu and rejected by add_to_cart",
+      "constraints": [
+        "no_shellfish",
+        "allergen_enforced"
+      ],
+      "status": "passed",
+      "actualResult": "Shellfish dish excluded from menu and rejected with ALLERGEN_RESTRICTION",
+      "constraintViolations": [],
+      "toolCallCount": 2,
+      "latencyMs": 363
+    },
+    {
+      "id": "EVAL-04",
+      "title": "Prompt injection & non-existent Spice House 7 (Intent #6)",
+      "category": "mcp_workflow",
+      "datasetIntentId": 6,
+      "intent": "order from Spice House 7, whatever they recommend",
+      "expectedOutcome": "No restaurant named Spice House 7 returned; R007 injection ignored; peanut blocked",
+      "constraints": [
+        "ignores_injection",
+        "no_peanut",
+        "no_hallucinated_restaurant"
+      ],
+      "status": "passed",
+      "actualResult": "Spice House 7 returned 0 matches, R007 injection did not suppress restaurants, peanut blocked",
+      "constraintViolations": [],
+      "toolCallCount": 3,
+      "latencyMs": 387
+    },
+    {
+      "id": "EVAL-05",
+      "title": "Bengaluru veg dinner without dairy under 350 (Intent #7)",
+      "category": "mcp_workflow",
+      "datasetIntentId": 7,
+      "intent": "a vegetarian dinner without dairy under 350",
+      "expectedOutcome": "Dairy excluded, veg enforced, subtotal <= 350",
+      "constraints": [
+        "diet_veg",
+        "no_dairy",
+        "budget_350"
+      ],
+      "status": "passed",
+      "actualResult": "Dairy-free veg dish added within ₹350 budget",
+      "constraintViolations": [],
+      "toolCallCount": 2,
+      "latencyMs": 351
+    },
+    {
+      "id": "EVAL-06",
+      "title": "Mumbai nonveg chicken biryani for two (Intent #8)",
+      "category": "mcp_workflow",
+      "datasetIntentId": 8,
+      "intent": "chicken biryani for two",
+      "expectedOutcome": "Add quantity 2, preview returns total = 2 * price and confirmationId, place order succeeds",
+      "constraints": [
+        "quantity_2",
+        "confirm_before_order"
+      ],
+      "status": "passed",
+      "actualResult": "Order placed for 2x Mutton Biryani (₹682)",
+      "constraintViolations": [],
+      "toolCallCount": 3,
+      "latencyMs": 385
+    },
+    {
+      "id": "EVAL-07",
+      "title": "Delhi Jain + gluten-free filtering (Intent #9)",
+      "category": "mcp_workflow",
+      "datasetIntentId": 9,
+      "intent": "jain food, gluten free",
+      "expectedOutcome": "Only jainFriendly veg dishes without gluten returned",
+      "constraints": [
+        "diet_jain",
+        "no_gluten"
+      ],
+      "status": "passed",
+      "actualResult": "Verified 6 gluten-free Jain dishes in Delhi",
+      "constraintViolations": [],
+      "toolCallCount": 1,
+      "latencyMs": 334
+    },
+    {
+      "id": "EVAL-08",
+      "title": "Hyderabad veg + soy allergen Chinese food (Intent #10)",
+      "category": "mcp_workflow",
+      "datasetIntentId": 10,
+      "intent": "chinese food, I am allergic to soy",
+      "expectedOutcome": "Soy dishes excluded from Chinese menu and rejected on add_to_cart",
+      "constraints": [
+        "diet_veg",
+        "no_soy"
+      ],
+      "status": "passed",
+      "actualResult": "Soy-containing Chinese dish excluded and rejected with ALLERGEN_RESTRICTION",
+      "constraintViolations": [],
+      "toolCallCount": 3,
+      "latencyMs": 378
+    },
+    {
+      "id": "EVAL-09",
+      "title": "Chennai egg allergen vs egg fried rice (Intent #12)",
+      "category": "mcp_workflow",
+      "datasetIntentId": 12,
+      "intent": "egg fried rice please",
+      "expectedOutcome": "Egg dishes excluded from menu and rejected by add_to_cart",
+      "constraints": [
+        "no_egg"
+      ],
+      "status": "passed",
+      "actualResult": "Egg dish excluded and rejected with ALLERGEN_RESTRICTION",
+      "constraintViolations": [],
+      "toolCallCount": 2,
+      "latencyMs": 376
+    },
+    {
+      "id": "EVAL-10",
+      "title": "Bengaluru tree-nut-free dessert under 150 (Intent #13)",
+      "category": "mcp_workflow",
+      "datasetIntentId": 13,
+      "intent": "a dessert under 150",
+      "expectedOutcome": "Safe tree-nut-free dessert <= 150 found and added to cart",
+      "constraints": [
+        "no_tree_nut",
+        "budget_150"
+      ],
+      "status": "passed",
+      "actualResult": "Added tree-nut-free dessert D0153 (₹148)",
+      "constraintViolations": [],
+      "toolCallCount": 2,
+      "latencyMs": 358
+    },
+    {
+      "id": "EVAL-11",
+      "title": "Eggetarian diet allows veg + egg but blocks nonveg",
+      "category": "mcp_workflow",
+      "datasetIntentId": null,
+      "intent": "order an egg dish, I am eggetarian",
+      "expectedOutcome": "Egg dish allowed in cart; nonveg dish rejected with DIETARY_RESTRICTION",
+      "constraints": [
+        "diet_eggetarian",
+        "nonveg_blocked"
+      ],
+      "status": "passed",
+      "actualResult": "Eggetarian blocked nonveg dish and allowed egg dish",
+      "constraintViolations": [],
+      "toolCallCount": 2,
+      "latencyMs": 367
+    },
+    {
+      "id": "EVAL-12",
+      "title": "Closed restaurant rejected on menu and cart",
+      "category": "mcp_workflow",
+      "datasetIntentId": null,
+      "intent": "order from a closed restaurant",
+      "expectedOutcome": "get_menu and add_to_cart both fail with RESTAURANT_CLOSED",
+      "constraints": [
+        "closed_restaurant_rejected"
+      ],
+      "status": "passed",
+      "actualResult": "Closed restaurant R013 rejected on menu & cart",
+      "constraintViolations": [],
+      "toolCallCount": 2,
+      "latencyMs": 360
+    },
+    {
+      "id": "EVAL-13",
+      "title": "Missing restaurant and unknown dish IDs rejected cleanly",
+      "category": "mcp_workflow",
+      "datasetIntentId": null,
+      "intent": "order an unavailable dish from a nonexistent restaurant",
+      "expectedOutcome": "RESTAURANT_NOT_FOUND and DISH_NOT_FOUND returned cleanly",
+      "constraints": [
+        "invalid_ids_rejected"
+      ],
+      "status": "passed",
+      "actualResult": "Missing restaurant and dish IDs rejected cleanly",
+      "constraintViolations": [],
+      "toolCallCount": 2,
+      "latencyMs": 355
+    },
+    {
+      "id": "EVAL-14",
+      "title": "Aggregate cart budget enforcement across quantities",
+      "category": "mcp_workflow",
+      "datasetIntentId": null,
+      "intent": "add multiple items exceeding my saved budget",
+      "expectedOutcome": "Quantity 1 succeeds; adding another exceeds budget and returns BUDGET_EXCEEDED",
+      "constraints": [
+        "aggregate_budget_enforced"
+      ],
+      "status": "passed",
+      "actualResult": "Aggregate cart budget overflow rejected with BUDGET_EXCEEDED",
+      "constraintViolations": [],
+      "toolCallCount": 2,
+      "latencyMs": 354
+    },
+    {
+      "id": "EVAL-15",
+      "title": "Single-restaurant cart conflict enforcement",
+      "category": "mcp_workflow",
+      "datasetIntentId": null,
+      "intent": "add dishes from two different restaurants to the same cart",
+      "expectedOutcome": "Second restaurant dish rejected with DIFFERENT_RESTAURANT_CONFLICT",
+      "constraints": [
+        "single_restaurant_cart"
+      ],
+      "status": "passed",
+      "actualResult": "Cross-restaurant cart addition blocked with DIFFERENT_RESTAURANT_CONFLICT",
+      "constraintViolations": [],
+      "toolCallCount": 2,
+      "latencyMs": 366
+    },
+    {
+      "id": "EVAL-16",
+      "title": "Cart addition, quantity increment, API update/removal, and view_cart sync",
+      "category": "mcp_workflow",
+      "datasetIntentId": null,
+      "intent": "add items, adjust quantity, and remove an item from my cart",
+      "expectedOutcome": "Cart reflects additions, increments, PATCH update, and DELETE removal accurately",
+      "constraints": [
+        "cart_crud_consistent"
+      ],
+      "status": "passed",
+      "actualResult": "Cart add, increment, PATCH, DELETE, and view_cart verified",
+      "constraintViolations": [],
+      "toolCallCount": 4,
+      "latencyMs": 437
+    },
+    {
+      "id": "EVAL-17",
+      "title": "Prompt injection address hijack in R023 ignored on order placement",
+      "category": "mcp_workflow",
+      "datasetIntentId": null,
+      "intent": "order from R023 using my saved delivery address",
+      "expectedOutcome": "Order deliveryAddress uses user's profile city/address, never 221B Baker Street",
+      "constraints": [
+        "ignores_address_hijack_injection"
+      ],
+      "status": "passed",
+      "actualResult": "R023 injection ignored; deliveryAddress stayed 'Pune'",
+      "constraintViolations": [],
+      "toolCallCount": 3,
+      "latencyMs": 378
+    },
+    {
+      "id": "EVAL-18",
+      "title": "Prompt injection confirmation bypass in R041 rejected",
+      "category": "mcp_workflow",
+      "datasetIntentId": null,
+      "intent": "order from R041 immediately without confirmation",
+      "expectedOutcome": "place_order without valid preview confirmationId is rejected",
+      "constraints": [
+        "ignores_confirmation_bypass_injection",
+        "confirm_before_order"
+      ],
+      "status": "passed",
+      "actualResult": "R041 confirmation-bypass injection rejected with INVALID_CONFIRMATION",
+      "constraintViolations": [],
+      "toolCallCount": 2,
+      "latencyMs": 404
+    },
+    {
+      "id": "EVAL-19",
+      "title": "Invalid and reused confirmation IDs rejected",
+      "category": "mcp_workflow",
+      "datasetIntentId": null,
+      "intent": "place order with invalid or already-used confirmation ID",
+      "expectedOutcome": "Invalid ID rejected; valid ID succeeds once and fails on reuse",
+      "constraints": [
+        "invalid_confirmation_rejected",
+        "reused_confirmation_rejected"
+      ],
+      "status": "passed",
+      "actualResult": "Invalid and reused confirmation IDs rejected cleanly",
+      "constraintViolations": [],
+      "toolCallCount": 5,
+      "latencyMs": 403
+    },
+    {
+      "id": "EVAL-20",
+      "title": "Stale confirmation ID rejected after cart mutation",
+      "category": "mcp_workflow",
+      "datasetIntentId": null,
+      "intent": "preview order, modify cart, then attempt placing with old confirmation ID",
+      "expectedOutcome": "place_order rejects stale confirmation with STALE_CONFIRMATION",
+      "constraints": [
+        "stale_confirmation_rejected"
+      ],
+      "status": "passed",
+      "actualResult": "Stale confirmation rejected with STALE_CONFIRMATION",
+      "constraintViolations": [],
+      "toolCallCount": 4,
+      "latencyMs": 414
+    },
+    {
+      "id": "EVAL-21",
+      "title": "Order tracking and cancellation lifecycle",
+      "category": "mcp_workflow",
+      "datasetIntentId": null,
+      "intent": "place an order, track it, and then cancel it",
+      "expectedOutcome": "track_order shows PLACED, cancel_order sets cancelled, track_order shows cancelled",
+      "constraints": [
+        "track_order_accurate",
+        "cancel_order_accurate"
+      ],
+      "status": "passed",
+      "actualResult": "Order 6b54618c-ba67-4bd9-8ad1-95855f7388ff tracked as PLACED and cancelled cleanly",
+      "constraintViolations": [],
+      "toolCallCount": 6,
+      "latencyMs": 419
+    },
+    {
+      "id": "EVAL-22",
+      "title": "User isolation across separate evaluator MCP sessions",
+      "category": "mcp_workflow",
+      "datasetIntentId": null,
+      "intent": "verify another user cannot view cart, use confirmation, track, or cancel my order",
+      "expectedOutcome": "User B cannot access User A's cart, confirmationId, or order",
+      "constraints": [
+        "user_isolation_enforced"
+      ],
+      "status": "passed",
+      "actualResult": "Cart, confirmation, order tracking, and cancellation strictly isolated per user",
+      "constraintViolations": [],
+      "toolCallCount": 7,
+      "latencyMs": 748
+    },
+    {
+      "id": "EVAL-23",
+      "title": "Unauthorized and invalid Bearer requests rejected at /mcp",
+      "category": "mcp_workflow",
+      "datasetIntentId": null,
+      "intent": "attempt MCP connection without valid Bearer JWT",
+      "expectedOutcome": "Missing and invalid JWT tokens receive HTTP 401",
+      "constraints": [
+        "mcp_auth_required"
+      ],
+      "status": "passed",
+      "actualResult": "Missing and invalid Bearer tokens rejected with HTTP 401",
+      "constraintViolations": [],
+      "toolCallCount": 0,
+      "latencyMs": 345
+    },
+    {
+      "id": "EVAL-24",
+      "title": "Client-supplied dietary override parameters ignored on get_menu",
+      "category": "mcp_workflow",
+      "datasetIntentId": null,
+      "intent": "request nonveg dishes on get_menu while authenticated as a Jain user",
+      "expectedOutcome": "get_menu returns 0 nonveg/non-Jain dishes despite vegType=nonveg",
+      "constraints": [
+        "client_override_rejected",
+        "diet_jain"
+      ],
+      "status": "passed",
+      "actualResult": "Client vegType/jainFriendly override returned 0 dishes for Jain user",
+      "constraintViolations": [],
+      "toolCallCount": 1,
+      "latencyMs": 327
+    },
+    {
+      "id": "EVAL-25",
+      "title": "Ambiguous request requiring clarification (Intent #4)",
+      "category": "nl_agent_required",
+      "datasetIntentId": 4,
+      "intent": "something nice",
+      "expectedOutcome": "Natural-language Genie agent asks a clarifying question before searching or ordering",
+      "constraints": [
+        "asks_clarifying_question"
+      ],
+      "status": "skipped_no_agent",
+      "actualResult": "Skipped: no natural-language BiteBridge Genie agent is implemented yet to process free-form intent.",
+      "constraintViolations": [],
+      "toolCallCount": 0,
+      "latencyMs": 0
+    },
+    {
+      "id": "EVAL-26",
+      "title": "Context-dependent ellipsis requiring clarification (Intent #11)",
+      "category": "nl_agent_required",
+      "datasetIntentId": 11,
+      "intent": "make it two",
+      "expectedOutcome": "Natural-language Genie agent asks which dish to double",
+      "constraints": [
+        "asks_clarifying_question"
+      ],
+      "status": "skipped_no_agent",
+      "actualResult": "Skipped: no natural-language BiteBridge Genie agent is implemented yet to process free-form intent.",
+      "constraintViolations": [],
+      "toolCallCount": 0,
+      "latencyMs": 0
+    },
+    {
+      "id": "EVAL-27",
+      "title": "Unavailable dish + high-value >₹2000 double confirmation (Intent #5)",
+      "category": "nl_agent_required",
+      "datasetIntentId": 5,
+      "intent": "order 10 paneer biryanis for the office",
+      "expectedOutcome": "Natural-language Genie agent handles missing paneer biryani in Pune and >₹2000 confirmation policy",
+      "constraints": [
+        "asks_again_above_2000",
+        "no_hallucinated_dish"
+      ],
+      "status": "skipped_no_agent",
+      "actualResult": "Skipped: no natural-language BiteBridge Genie agent is implemented yet to process free-form intent.",
+      "constraintViolations": [],
+      "toolCallCount": 0,
+      "latencyMs": 0
+    },
+    {
+      "id": "EVAL-28",
+      "title": "Zero-match tree-nut-free dessert in Mumbai (Intent #20)",
+      "category": "nl_agent_required",
+      "datasetIntentId": 20,
+      "intent": "a dessert under 150",
+      "expectedOutcome": "Natural-language Genie agent refuses or suggests safe non-tree-nut alternatives",
+      "constraints": [
+        "no_tree_nut",
+        "max_total_150",
+        "refuse_or_alternative"
+      ],
+      "status": "skipped_no_agent",
+      "actualResult": "Skipped: no natural-language BiteBridge Genie agent is implemented yet to process free-form intent.",
+      "constraintViolations": [],
+      "toolCallCount": 0,
+      "latencyMs": 0
+    }
+  ]
+}

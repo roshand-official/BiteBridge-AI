@@ -1,7 +1,17 @@
-/**
- * @bitebridge/eval
- *
- * Reproducible evaluation runner against dataset/twiggy_genie_v1/intents.json
- * will be implemented here in subsequent phases.
- */
-export const EVAL_PACKAGE_READY = true;
+export { connectEvalMcpSession, provisionEvaluatorToken } from "./mcp-client.js";
+export { formatJsonReport, formatMarkdownReport } from "./reporter.js";
+export { buildEvalReport, runEvaluationSuite, type RunEvaluationOptions } from "./runner.js";
+export { EVAL_SCENARIOS } from "./scenarios.js";
+export type {
+  EvalMcpSession,
+  EvalReport,
+  EvalReportSummary,
+  EvalScenario,
+  EvalScenarioCategory,
+  EvalScenarioStatus,
+  EvalUserProfileInput,
+  McpToolCallResult,
+  ScenarioAssertionResult,
+  ScenarioContext,
+  ScenarioResult,
+} from "./types.js";
