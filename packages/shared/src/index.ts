@@ -148,3 +148,108 @@ export const AuthResponseSchema = z.object({
   profile: UserProfileResponseSchema,
 });
 export type AuthResponse = z.infer<typeof AuthResponseSchema>;
+
+const queryNumber = (schema: z.ZodNumber) =>
+  z.preprocess((val) => {
+    if (val === undefined) return undefined;
+    if (typeof val === "number") return val;
+    if (typeof val === "string") {
+      const trimmed = val.trim();
+      if (trimmed === "") return val;
+      const parsed = Number(trimmed);
+      return Number.isFinite(parsed) ? parsed : val;
+    }
+    return val;
+  }, schema);
+
+const queryBoolean = z.preprocess((val) => {
+  if (val === undefined) return undefined;
+  if (typeof val === "boolean") return val;
+  if (typeof val === "string") {
+    const normalized = val.trim().toLowerCase();
+    if (normalized === "true") return true;
+    if (normalized === "false") return false;
+  }
+  return val;
+}, z.boolean());
+
+export const RestaurantSearchQuerySchema = z.object({
+  city: CitySchema.optional(),
+  cuisine: z.string().trim().min(1).max(100).optional(),
+  minRating: queryNumber(z.number().min(0).max(5)).optional(),
+  priceBand: queryNumber(z.number().int().min(1).max(4)).optional(),
+  name: z.string().trim().min(1).max(120).optional(),
+  q: z.string().trim().min(1).max(120).optional(),
+  page: queryNumber(z.number().int().min(1)).default(1),
+  limit: queryNumber(z.number().int().min(1).max(50)).default(20),
+});
+export type RestaurantSearchQuery = z.infer<typeof RestaurantSearchQuerySchema>;
+
+export const RestaurantMenuParamsSchema = z.object({
+  restaurantId: z.string().trim().min(1).max(16),
+});
+export type RestaurantMenuParams = z.infer<typeof RestaurantMenuParamsSchema>;
+
+export const RestaurantMenuQuerySchema = z.object({
+  q: z.string().trim().min(1).max(120).optional(),
+  name: z.string().trim().min(1).max(120).optional(),
+  vegType: VegTypeSchema.optional(),
+  jainFriendly: queryBoolean.optional(),
+  maxPrice: queryNumber(z.number().int().positive()).optional(),
+  spiceLevel: queryNumber(z.number().int().min(0).max(5)).optional(),
+  maxSpiceLevel: queryNumber(z.number().int().min(0).max(5)).optional(),
+  page: queryNumber(z.number().int().min(1)).default(1),
+  limit: queryNumber(z.number().int().min(1).max(100)).default(50),
+});
+export type RestaurantMenuQuery = z.infer<typeof RestaurantMenuQuerySchema>;
+
+export const PaginationMetaSchema = z.object({
+  page: z.number().int().min(1),
+  limit: z.number().int().min(1),
+  total: z.number().int().min(0),
+  totalPages: z.number().int().min(0),
+});
+export type PaginationMeta = z.infer<typeof PaginationMetaSchema>;
+
+export const RestaurantSummarySchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  city: CitySchema,
+  cuisine: z.string().min(1),
+  description: z.string(),
+  lat: z.number(),
+  lng: z.number(),
+  rating: z.number().min(0).max(5),
+  openHours: z.string().min(1),
+  isOpen: z.boolean(),
+  priceBand: z.number().int().min(1).max(4),
+});
+export type RestaurantSummary = z.infer<typeof RestaurantSummarySchema>;
+
+export const RestaurantSearchResponseSchema = z.object({
+  restaurants: z.array(RestaurantSummarySchema),
+  pagination: PaginationMetaSchema,
+});
+export type RestaurantSearchResponse = z.infer<typeof RestaurantSearchResponseSchema>;
+
+export const DishMenuItemSchema = z.object({
+  id: z.string().min(1),
+  restaurantId: z.string().min(1),
+  name: z.string().min(1),
+  description: z.string().nullable(),
+  price: z.number().int().positive(),
+  vegType: VegTypeSchema,
+  jainFriendly: z.boolean(),
+  allergens: z.array(AllergenSchema),
+  spiceLevel: z.number().int().min(0).max(5),
+  prepMinutes: z.number().int().positive(),
+  rating: z.number().min(0).max(5),
+});
+export type DishMenuItem = z.infer<typeof DishMenuItemSchema>;
+
+export const RestaurantMenuResponseSchema = z.object({
+  restaurant: RestaurantSummarySchema,
+  dishes: z.array(DishMenuItemSchema),
+  pagination: PaginationMetaSchema,
+});
+export type RestaurantMenuResponse = z.infer<typeof RestaurantMenuResponseSchema>;
