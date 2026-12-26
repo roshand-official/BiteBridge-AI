@@ -1,10 +1,14 @@
+import { createPrismaClient, type PrismaClient } from "@bitebridge/db";
 import cors from "cors";
 import express, { type Express } from "express";
 import type { ApiEnv } from "./config/env.js";
 import { errorHandler, notFoundHandler } from "./middleware/error-handler.js";
+import { createAuthRouter } from "./routes/auth.js";
 import { createHealthRouter } from "./routes/health.js";
+import { createProfileRouter } from "./routes/profile.js";
 
-export function createApp(env: ApiEnv): Express {
+export function createApp(env: ApiEnv, prismaClient?: PrismaClient): Express {
+  const prisma = prismaClient ?? createPrismaClient({ databaseUrl: env.DATABASE_URL });
   const app = express();
 
   app.use(
@@ -16,6 +20,8 @@ export function createApp(env: ApiEnv): Express {
   app.use(express.json({ limit: "1mb" }));
 
   app.use(createHealthRouter(env));
+  app.use(createAuthRouter(env, prisma));
+  app.use(createProfileRouter(env, prisma));
 
   app.use(notFoundHandler);
   app.use(errorHandler);

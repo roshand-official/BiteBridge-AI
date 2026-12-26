@@ -18,4 +18,5 @@ export function createPrismaClient(config?: Partial<DatabaseConfig>): PrismaClie
   return new PrismaClient();
 }
 
-export { PrismaClient };
+export { PrismaClient } from "@prisma/client";
+export type * from "@prisma/client";

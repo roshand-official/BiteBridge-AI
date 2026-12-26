@@ -88,3 +88,63 @@ export const ApiErrorResponseSchema = z.object({
   }),
 });
 export type ApiErrorResponse = z.infer<typeof ApiErrorResponseSchema>;
+
+export const RegisterRequestSchema = z.object({
+  name: z.string().trim().min(1, "Name is required").max(120),
+  email: z.string().trim().email("Valid email is required").max(255),
+  password: z.string().min(8, "Password must be at least 8 characters").max(128),
+  city: CitySchema,
+  address: z.string().trim().min(1).max(500).optional(),
+  diet: DietSchema.default("veg"),
+  allergens: z.array(AllergenSchema).default([]),
+  budget: z.number().int().positive().optional(),
+});
+export type RegisterRequest = z.infer<typeof RegisterRequestSchema>;
+
+export const LoginRequestSchema = z.object({
+  email: z.string().trim().email("Valid email is required"),
+  password: z.string().min(1, "Password is required"),
+});
+export type LoginRequest = z.infer<typeof LoginRequestSchema>;
+
+export const UpdateProfileRequestSchema = z
+  .object({
+    name: z.string().trim().min(1).max(120).optional(),
+    email: z.string().trim().email().max(255).optional(),
+    city: CitySchema.optional(),
+    address: z.string().trim().min(1).max(500).nullable().optional(),
+    diet: DietSchema.optional(),
+    allergens: z.array(AllergenSchema).optional(),
+    budget: z.number().int().positive().nullable().optional(),
+  })
+  .refine((data) => Object.keys(data).length > 0, {
+    message: "At least one profile field must be provided",
+  });
+export type UpdateProfileRequest = z.infer<typeof UpdateProfileRequestSchema>;
+
+export const PublicUserSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  email: z.string().email(),
+  createdAt: z.string(),
+});
+export type PublicUser = z.infer<typeof PublicUserSchema>;
+
+export const UserProfileResponseSchema = z.object({
+  id: z.string().uuid(),
+  userId: z.string().uuid(),
+  city: z.string(),
+  address: z.string().nullable(),
+  diet: DietSchema,
+  allergens: z.array(AllergenSchema),
+  budget: z.number().int().positive().nullable(),
+});
+export type UserProfileResponse = z.infer<typeof UserProfileResponseSchema>;
+
+export const AuthResponseSchema = z.object({
+  token: z.string(),
+  expiresIn: z.string(),
+  user: PublicUserSchema,
+  profile: UserProfileResponseSchema,
+});
+export type AuthResponse = z.infer<typeof AuthResponseSchema>;
