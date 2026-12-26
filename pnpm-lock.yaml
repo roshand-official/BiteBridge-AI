@@ -126,6 +126,28 @@ importers:
         specifier: ^6.2.0
         version: 6.4.6(@types/node@22.20.8)(jiti@2.7.0)(tsx@4.23.16)
 
+  packages/agent:
+    dependencies:
+      '@bitebridge/core':
+        specifier: workspace:*
+        version: link:../core
+      '@bitebridge/shared':
+        specifier: workspace:*
+        version: link:../shared
+      '@modelcontextprotocol/sdk':
+        specifier: ^1.12.0
+        version: 1.32.3(zod@3.25.76)
+      zod:
+        specifier: ^3.24.2
+        version: 3.25.76
+    devDependencies:
+      '@types/node':
+        specifier: ^22.13.10
+        version: 22.20.8
+      typescript:
+        specifier: ^5.8.2
+        version: 5.9.3
+
   packages/core:
     dependencies:
       '@bitebridge/db':
@@ -166,6 +188,9 @@ importers:
 
   packages/eval:
     dependencies:
+      '@bitebridge/agent':
+        specifier: workspace:*
+        version: link:../agent
       '@bitebridge/core':
         specifier: workspace:*
         version: link:../core

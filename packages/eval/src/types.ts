@@ -67,17 +67,18 @@ export interface ScenarioResult {
 export interface EvalReportSummary {
   totalScenarios: number;
   executedMcpScenarios: number;
+  nlAgentExecutedScenarios: number;
   nlAgentPendingScenarios: number;
   passed: number;
   failed: number;
   mcpWorkflowSuccessRate: number;
-  nlAgentSuccessRate: null;
+  nlAgentSuccessRate: number | null;
   nlAgentStatusNote: string;
   constraintViolationCount: number;
   averageMcpToolCallsPerExecutedScenario: number;
   averageLatencyMs: number;
   totalLatencyMs: number;
-  providerCostUsd: null;
+  providerCostUsd: number | null;
   providerCostNote: string;
 }
 
@@ -88,6 +89,7 @@ export interface EvalReport {
     mcpUrl: string;
     nlAgentAvailable: boolean;
     nlAgentStatus: string;
+    llmProviderAvailable: boolean;
   };
   summary: EvalReportSummary;
   scenarios: ScenarioResult[];

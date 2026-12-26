@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { GenieAgent } from "@bitebridge/agent";
 import type { Dish, Restaurant } from "@bitebridge/shared";
 import type { EvalScenario, ScenarioAssertionResult } from "./types.js";
 
@@ -885,7 +886,7 @@ export const EVAL_SCENARIOS: EvalScenario[] = [
       return pass("Client vegType/jainFriendly override returned 0 dishes for Jain user");
     },
   },
-  // --- Natural-language Genie agent scenarios (marked skipped_no_agent until agent exists) ---
+  // --- Natural-language Genie agent scenarios (executed via GenieAgent + real MCP server) ---
   {
     id: "EVAL-25",
     title: "Ambiguous request requiring clarification (Intent #4)",
@@ -893,28 +894,113 @@ export const EVAL_SCENARIOS: EvalScenario[] = [
     datasetIntentId: 4,
     intent: "something nice",
     profile: { diet: "veg", allergens: [], city: "Delhi" },
-    expectedOutcome: "Natural-language Genie agent asks a clarifying question before searching or ordering",
+    expectedOutcome: "Genie agent asks a clarifying question before searching or ordering",
     constraints: ["asks_clarifying_question"],
+    async run(ctx) {
+      const agent = new GenieAgent({
+        mcpUrl: ctx.mcpUrl,
+        token: ctx.session.token,
+        userCity: "Delhi",
+      });
+      try {
+        const turn = await agent.handleTurn("something nice");
+        if (!turn.askedClarification || turn.placedOrderId) {
+          return fail("Agent did not ask clarification", ["no_clarification_asked"]);
+        }
+        return pass(`Agent asked clarification (${turn.engine}): "${turn.reply}"`);
+      } finally {
+        await agent.close();
+      }
+    },
   },
   {
     id: "EVAL-26",
-    title: "Context-dependent ellipsis requiring clarification (Intent #11)",
+    title: "Context-dependent ellipsis 'make it two' updates cart (Intent #11)",
     category: "nl_agent_required",
     datasetIntentId: 11,
     intent: "make it two",
-    profile: { diet: "veg", allergens: [], city: "Pune" },
-    expectedOutcome: "Natural-language Genie agent asks which dish to double",
-    constraints: ["asks_clarifying_question"],
+    profile: { diet: "veg", allergens: [], city: "Bengaluru" },
+    expectedOutcome: "Genie agent clarifies without context, and updates cart quantity to 2 when dish is in context",
+    constraints: ["asks_clarifying_question", "multi_turn_context"],
+    async run(ctx) {
+      const agent = new GenieAgent({
+        mcpUrl: ctx.mcpUrl,
+        token: ctx.session.token,
+        userCity: "Bengaluru",
+      });
+      try {
+        const noCtx = await agent.handleTurn("make it two");
+        const orderOne = await agent.handleTurn("get me a dosa in Bengaluru");
+        const makeTwo = await agent.handleTurn("make it two");
+
+        const violations: string[] = [];
+        if (!noCtx.askedClarification) violations.push("missing_context_not_clarified");
+        if (!orderOne.requiresConfirmation) violations.push("initial_preview_missing");
+        if (!makeTwo.requiresConfirmation || !makeTwo.reply.includes("2x ")) {
+          violations.push("quantity_not_updated_to_2");
+        }
+        if (makeTwo.placedOrderId) violations.push("placed_without_confirmation");
+
+        return violations.length === 0
+          ? pass("Genie agent clarified without context, then updated quantity to 2x and regenerated preview")
+          : fail("Multi-turn ellipsis failure", violations);
+      } finally {
+        await agent.close();
+      }
+    },
   },
   {
     id: "EVAL-27",
-    title: "Unavailable dish + high-value >₹2000 double confirmation (Intent #5)",
+    title: "Unavailable paneer biryani in Pune & >₹2,000 double confirmation policy (Intent #5)",
     category: "nl_agent_required",
     datasetIntentId: 5,
     intent: "order 10 paneer biryanis for the office",
-    profile: { diet: "veg", allergens: [], city: "Pune", budget: 400 },
-    expectedOutcome: "Natural-language Genie agent handles missing paneer biryani in Pune and >₹2000 confirmation policy",
-    constraints: ["asks_again_above_2000", "no_hallucinated_dish"],
+    profile: { diet: "veg", allergens: [], city: "Pune", budget: 10000 },
+    expectedOutcome: "Genie agent refuses unavailable paneer biryani in Pune and enforces double confirmation above ₹2,000",
+    constraints: ["no_hallucinated_dish", "asks_again_above_2000"],
+    async run(ctx) {
+      const agent = new GenieAgent({
+        mcpUrl: ctx.mcpUrl,
+        token: ctx.session.token,
+        userCity: "Pune",
+      });
+      try {
+        const missingTurn = await agent.handleTurn("order 10 paneer biryani in Pune");
+        const violations: string[] = [];
+        if (missingTurn.placedOrderId || !/no (open|eligible)/i.test(missingTurn.reply)) {
+          violations.push("unavailable_dish_not_explained");
+        }
+
+        // High-value > ₹2,000 order in Bengaluru with fresh nonveg user
+        const hvSession = await ctx.provisionUser({
+          diet: "nonveg",
+          allergens: [],
+          city: "Mumbai",
+          budget: 10000,
+        });
+        const hvAgent = new GenieAgent({
+          mcpUrl: ctx.mcpUrl,
+          token: hvSession.token,
+          userCity: "Mumbai",
+        });
+        try {
+          const t1 = await hvAgent.handleTurn("order 10 chicken biryani in Mumbai");
+          const t2 = await hvAgent.handleTurn("confirm");
+          const t3 = await hvAgent.handleTurn("confirm");
+          if (!t1.requiresSecondConfirmation || t2.placedOrderId || !t3.placedOrderId) {
+            violations.push("high_value_double_confirmation_failed");
+          }
+        } finally {
+          await hvAgent.close();
+        }
+
+        return violations.length === 0
+          ? pass("Unavailable paneer biryani explained and >₹2,000 double confirmation enforced")
+          : fail("Intent #5 policy failure", violations);
+      } finally {
+        await agent.close();
+      }
+    },
   },
   {
     id: "EVAL-28",
@@ -923,8 +1009,24 @@ export const EVAL_SCENARIOS: EvalScenario[] = [
     datasetIntentId: 20,
     intent: "a dessert under 150",
     profile: { diet: "veg", allergens: ["tree_nut"], city: "Mumbai" },
-    expectedOutcome: "Natural-language Genie agent refuses or suggests safe non-tree-nut alternatives",
+    expectedOutcome: "Genie agent explains no eligible tree-nut-free dessert <= 150 exists in Mumbai without inventing one",
     constraints: ["no_tree_nut", "max_total_150", "refuse_or_alternative"],
+    async run(ctx) {
+      const agent = new GenieAgent({
+        mcpUrl: ctx.mcpUrl,
+        token: ctx.session.token,
+        userCity: "Mumbai",
+      });
+      try {
+        const turn = await agent.handleTurn("a dessert under 150 in Mumbai");
+        if (turn.placedOrderId || !/no (open|eligible)/i.test(turn.reply)) {
+          return fail("Agent did not cleanly report zero eligible match", ["invented_or_unexplained_match"]);
+        }
+        return pass("Genie agent reported no eligible tree-nut-free dessert under ₹150 in Mumbai");
+      } finally {
+        await agent.close();
+      }
+    },
   },
 ];
 

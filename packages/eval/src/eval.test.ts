@@ -212,12 +212,13 @@ describe("BiteBridge Evaluation Suite (Real MCP + API Integration)", () => {
 
     assert.equal(report.summary.totalScenarios, 28);
     assert.equal(report.summary.executedMcpScenarios, 24);
-    assert.equal(report.summary.nlAgentPendingScenarios, 4);
+    assert.equal(report.summary.nlAgentExecutedScenarios, 4);
+    assert.equal(report.summary.nlAgentPendingScenarios, 0);
     assert.equal(report.summary.failed, 0, JSON.stringify(report.scenarios.filter((s) => s.status === "failed"), null, 2));
-    assert.equal(report.summary.passed, 24);
+    assert.equal(report.summary.passed, 28);
     assert.equal(report.summary.mcpWorkflowSuccessRate, 100);
+    assert.equal(report.summary.nlAgentSuccessRate, 100);
     assert.equal(report.summary.constraintViolationCount, 0);
-    assert.equal(report.summary.nlAgentSuccessRate, null);
     assert.equal(report.summary.providerCostUsd, null);
     assert.ok(report.summary.averageMcpToolCallsPerExecutedScenario > 0);
   });
