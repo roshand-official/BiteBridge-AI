@@ -537,4 +537,52 @@ describe("BiteBridge Commerce API — Order Preview, Confirmation & Placement", 
     const ordersCount = await prisma.order.count({ where: { userId: user.userId } });
     assert.equal(ordersCount, 1);
   });
+
+  it("supports tracking and cancelling own orders and enforces user isolation", async () => {
+    const owner = await registerUser({ prefix: "trackowner", diet: "veg", budget: 1000 });
+    const other = await registerUser({ prefix: "trackother", diet: "veg", budget: 1000 });
+
+    assert.equal((await addCartItem(owner.token, dishIds.vegJain, 1)).status, 200);
+    const prev = (await (await previewOrder(owner.token)).json()) as { confirmationId: string };
+    const placeRes = await placeOrder(owner.token, prev.confirmationId);
+    assert.equal(placeRes.status, 201);
+    const order = (await placeRes.json()) as { id: string; status: string };
+
+    // Owner can track order
+    const trackOk = await fetch(`${baseUrl}/orders/${order.id}`, {
+      headers: { Authorization: `Bearer ${owner.token}` },
+    });
+    assert.equal(trackOk.status, 200);
+    const tracked = (await trackOk.json()) as { id: string; status: string };
+    assert.equal(tracked.id, order.id);
+    assert.equal(tracked.status, "PLACED");
+
+    // Other user cannot track or cancel -> 403
+    const trackForbidden = await fetch(`${baseUrl}/orders/${order.id}`, {
+      headers: { Authorization: `Bearer ${other.token}` },
+    });
+    assert.equal(trackForbidden.status, 403);
+
+    const cancelForbidden = await fetch(`${baseUrl}/orders/${order.id}/cancel`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${other.token}` },
+    });
+    assert.equal(cancelForbidden.status, 403);
+
+    // Owner can cancel PLACED order -> 200 cancelled
+    const cancelOk = await fetch(`${baseUrl}/orders/${order.id}/cancel`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${owner.token}` },
+    });
+    assert.equal(cancelOk.status, 200);
+    const cancelled = (await cancelOk.json()) as { status: string };
+    assert.equal(cancelled.status, "cancelled");
+
+    // Cancelling again -> 409 ORDER_ALREADY_CANCELLED
+    const cancelAgain = await fetch(`${baseUrl}/orders/${order.id}/cancel`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${owner.token}` },
+    });
+    assert.equal(cancelAgain.status, 409);
+  });
 });

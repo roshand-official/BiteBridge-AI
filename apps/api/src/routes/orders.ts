@@ -2,7 +2,9 @@ import { Router } from "express";
 import { validateCartForOrder } from "@bitebridge/core";
 import type { PrismaClient } from "@bitebridge/db";
 import {
+  OrderParamsSchema,
   PlaceOrderRequestSchema,
+  type OrderParams,
   type OrderPreviewResponse,
   type PlaceOrderRequest,
 } from "@bitebridge/shared";
@@ -272,6 +274,104 @@ export function createOrdersRouter(env: ApiEnv, prisma: PrismaClient): Router {
         );
 
         res.status(201).json(toOrderResponse(createdOrder));
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  router.get(
+    "/orders/:orderId",
+    authenticate,
+    validateRequest({ params: OrderParamsSchema }),
+    async (req, res, next) => {
+      try {
+        const userId = req.auth!.userId;
+        const { orderId } = req.params as unknown as OrderParams;
+
+        const order = await prisma.order.findUnique({
+          where: { id: orderId },
+          include: { items: true },
+        });
+
+        if (!order) {
+          throw new AppError(404, "ORDER_NOT_FOUND", "Order not found");
+        }
+        if (order.userId !== userId) {
+          throw new AppError(
+            403,
+            "ORDER_FORBIDDEN",
+            "Order does not belong to the authenticated user",
+          );
+        }
+
+        res.status(200).json(toOrderResponse(order));
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  router.post(
+    "/orders/:orderId/cancel",
+    authenticate,
+    validateRequest({ params: OrderParamsSchema }),
+    async (req, res, next) => {
+      try {
+        const userId = req.auth!.userId;
+        const { orderId } = req.params as unknown as OrderParams;
+
+        const cancelledOrder = await prisma.$transaction(async (tx) => {
+          const existing = await tx.order.findUnique({
+            where: { id: orderId },
+            include: { items: true },
+          });
+
+          if (!existing) {
+            throw new AppError(404, "ORDER_NOT_FOUND", "Order not found");
+          }
+          if (existing.userId !== userId) {
+            throw new AppError(
+              403,
+              "ORDER_FORBIDDEN",
+              "Order does not belong to the authenticated user",
+            );
+          }
+          if (existing.status === "cancelled") {
+            throw new AppError(409, "ORDER_ALREADY_CANCELLED", "Order is already cancelled");
+          }
+          if (!["PLACED", "pending_confirmation", "confirmed"].includes(existing.status)) {
+            throw new AppError(
+              409,
+              "ORDER_CANNOT_BE_CANCELLED",
+              `Order cannot be cancelled in status '${existing.status}'`,
+            );
+          }
+
+          const updated = await tx.order.updateMany({
+            where: {
+              id: orderId,
+              userId,
+              status: { in: ["PLACED", "pending_confirmation", "confirmed"] },
+            },
+            data: { status: "cancelled" },
+          });
+
+          if (updated.count !== 1) {
+            throw new AppError(
+              409,
+              "ORDER_CANNOT_BE_CANCELLED",
+              "Order status changed concurrently and could not be cancelled",
+            );
+          }
+
+          return {
+            ...existing,
+            status: "cancelled" as const,
+          };
+        });
+
+        res.status(200).json(toOrderResponse(cancelledOrder));
       } catch (error) {
         next(error);
       }

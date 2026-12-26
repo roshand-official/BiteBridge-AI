@@ -346,6 +346,11 @@ export const PlaceOrderRequestSchema = z.object({
 });
 export type PlaceOrderRequest = z.infer<typeof PlaceOrderRequestSchema>;
 
+export const OrderParamsSchema = z.object({
+  orderId: z.string().uuid("Order ID must be a valid UUID"),
+});
+export type OrderParams = z.infer<typeof OrderParamsSchema>;
+
 export const OrderItemResponseSchema = z.object({
   id: z.string().uuid(),
   dishId: z.string().min(1),
