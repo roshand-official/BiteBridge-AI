@@ -23,6 +23,7 @@ export interface EffectiveMenuConstraints {
 const DIET_ALLOWED_VEG_TYPES: Record<Diet, readonly VegType[]> = {
   veg: ["veg"],
   jain: ["veg"],
+  eggetarian: ["veg", "egg"],
   nonveg: ["veg", "egg", "nonveg"],
 };
 

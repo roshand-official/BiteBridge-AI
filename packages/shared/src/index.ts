@@ -13,7 +13,7 @@ export type City = z.infer<typeof CitySchema>;
 export const VegTypeSchema = z.enum(["veg", "egg", "nonveg"]);
 export type VegType = z.infer<typeof VegTypeSchema>;
 
-export const DietSchema = z.enum(["veg", "jain", "nonveg"]);
+export const DietSchema = z.enum(["veg", "jain", "eggetarian", "nonveg"]);
 export type Diet = z.infer<typeof DietSchema>;
 
 export const AllergenSchema = z.enum([
@@ -373,3 +373,16 @@ export const OrderResponseSchema = z.object({
   items: z.array(OrderItemResponseSchema),
 });
 export type OrderResponse = z.infer<typeof OrderResponseSchema>;
+
+export const EvalTokenRequestSchema = z.object({
+  diet: DietSchema,
+  allergens: z.array(AllergenSchema).default([]),
+  city: CitySchema,
+  budget: z.number().int().positive().max(100000).optional(),
+});
+export type EvalTokenRequest = z.infer<typeof EvalTokenRequestSchema>;
+
+export const EvalTokenResponseSchema = z.object({
+  token: z.string().min(1),
+});
+export type EvalTokenResponse = z.infer<typeof EvalTokenResponseSchema>;

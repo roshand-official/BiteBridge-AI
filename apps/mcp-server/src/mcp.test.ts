@@ -429,4 +429,42 @@ describe("BiteBridge Official MCP Server (Streamable HTTP)", () => {
       await connB.client.close();
     }
   });
+
+  it("authenticates against /mcp using a token issued by POST /api/eval/token", async () => {
+    const evalRes = await fetch(`${apiBaseUrl}/api/eval/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        diet: "eggetarian",
+        allergens: ["peanut"],
+        city: "Bengaluru",
+        budget: 400,
+      }),
+    });
+    assert.equal(evalRes.status, 201);
+    const { token } = (await evalRes.json()) as { token: string };
+
+    const { client, transport } = await createConnectedMcpClient(token);
+    try {
+      const cartRes = await client.callTool({ name: "view_cart", arguments: {} });
+      assert.equal(Boolean(cartRes.isError), false);
+      const cart = parseToolJson(cartRes) as { id: string | null; items: unknown[] };
+      assert.ok(cart.id);
+      assert.deepEqual(cart.items, []);
+
+      // Eggetarian user cannot add nonveg dish
+      const nonvegRes = await client.callTool({
+        name: "add_to_cart",
+        arguments: { dishId: nonVegDish.id, quantity: 1 },
+      });
+      assert.equal(nonvegRes.isError, true);
+      assert.equal(
+        (parseToolJson(nonvegRes) as { error: { code: string } }).error.code,
+        "DIETARY_RESTRICTION",
+      );
+    } finally {
+      await transport.close();
+      await client.close();
+    }
+  });
 });
