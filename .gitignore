@@ -25,3 +25,5 @@ Thumbs.db
 
 # Prisma generated client (if emitted locally)
 packages/db/src/generated/
+
+twiggy_genie_v1.zip
