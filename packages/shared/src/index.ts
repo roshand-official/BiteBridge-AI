@@ -425,3 +425,24 @@ export const EvalTokenResponseSchema = z.object({
   token: z.string().min(1),
 });
 export type EvalTokenResponse = z.infer<typeof EvalTokenResponseSchema>;
+
+export const AgentChatRequestSchema = z.object({
+  message: z.string().trim().min(1, "Message is required").max(1000),
+});
+export type AgentChatRequest = z.infer<typeof AgentChatRequestSchema>;
+
+export const AgentChatResponseSchema = z.object({
+  reply: z.string(),
+  askedClarification: z.boolean(),
+  requiresConfirmation: z.boolean(),
+  requiresSecondConfirmation: z.boolean(),
+  placedOrderId: z.string().uuid().optional(),
+  toolCalls: z.array(z.string()),
+  engine: z.enum(["gemini", "deterministic_local_planner"]),
+});
+export type AgentChatResponse = z.infer<typeof AgentChatResponseSchema>;
+
+export const AgentResetResponseSchema = z.object({
+  reset: z.literal(true),
+});
+export type AgentResetResponse = z.infer<typeof AgentResetResponseSchema>;

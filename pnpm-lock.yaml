@@ -14,6 +14,9 @@ importers:
 
   apps/api:
     dependencies:
+      '@bitebridge/agent':
+        specifier: workspace:*
+        version: link:../../packages/agent
       '@bitebridge/core':
         specifier: workspace:*
         version: link:../../packages/core

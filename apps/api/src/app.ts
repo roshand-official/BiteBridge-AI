@@ -3,6 +3,7 @@ import cors from "cors";
 import express, { type Express } from "express";
 import type { ApiEnv } from "./config/env.js";
 import { errorHandler, notFoundHandler } from "./middleware/error-handler.js";
+import { createAgentRouter } from "./routes/agent.js";
 import { createAuthRouter } from "./routes/auth.js";
 import { createCartRouter } from "./routes/cart.js";
 import { createEvalRouter } from "./routes/eval.js";
@@ -25,6 +26,7 @@ export function createApp(env: ApiEnv, prismaClient?: PrismaClient): Express {
 
   app.use(createHealthRouter(env));
   app.use(createAuthRouter(env, prisma));
+  app.use(createAgentRouter(env, prisma));
   app.use(createEvalRouter(env, prisma));
   app.use(createProfileRouter(env, prisma));
   app.use(createRestaurantsRouter(env, prisma));
