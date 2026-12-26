@@ -304,3 +304,67 @@ export const CartResponseSchema = z.object({
   totalItems: z.number().int().nonnegative(),
 });
 export type CartResponse = z.infer<typeof CartResponseSchema>;
+
+export const OrderStatusSchema = z.enum([
+  "pending_confirmation",
+  "PLACED",
+  "confirmed",
+  "preparing",
+  "delivered",
+  "cancelled",
+]);
+export type OrderStatus = z.infer<typeof OrderStatusSchema>;
+
+export const OrderPreviewItemSchema = z.object({
+  dishId: z.string().min(1),
+  dishName: z.string().min(1),
+  quantity: z.number().int().positive(),
+  unitPrice: z.number().int().positive(),
+  lineTotal: z.number().int().nonnegative(),
+  vegType: VegTypeSchema,
+  jainFriendly: z.boolean(),
+  prepMinutes: z.number().int().positive(),
+});
+export type OrderPreviewItem = z.infer<typeof OrderPreviewItemSchema>;
+
+export const OrderPreviewResponseSchema = z.object({
+  confirmationId: z.string().min(1),
+  expiresAt: z.string(),
+  cartId: z.string().uuid(),
+  cartVersion: z.number().int().positive(),
+  restaurant: RestaurantSummarySchema,
+  items: z.array(OrderPreviewItemSchema),
+  subtotal: z.number().int().positive(),
+  totalItems: z.number().int().positive(),
+  estimatedPrepMinutes: z.number().int().positive(),
+});
+export type OrderPreviewResponse = z.infer<typeof OrderPreviewResponseSchema>;
+
+export const PlaceOrderRequestSchema = z.object({
+  confirmationId: z.string().trim().min(1, "Confirmation ID is required").max(256),
+  deliveryAddress: z.string().trim().min(1).max(500).optional(),
+});
+export type PlaceOrderRequest = z.infer<typeof PlaceOrderRequestSchema>;
+
+export const OrderItemResponseSchema = z.object({
+  id: z.string().uuid(),
+  dishId: z.string().min(1),
+  dishName: z.string().min(1),
+  quantity: z.number().int().positive(),
+  unitPrice: z.number().int().positive(),
+  lineTotal: z.number().int().nonnegative(),
+});
+export type OrderItemResponse = z.infer<typeof OrderItemResponseSchema>;
+
+export const OrderResponseSchema = z.object({
+  id: z.string().uuid(),
+  userId: z.string().uuid(),
+  restaurantId: z.string().min(1),
+  confirmationId: z.string().uuid().nullable(),
+  deliveryAddress: z.string(),
+  totalAmount: z.number().int().positive(),
+  status: OrderStatusSchema,
+  createdAt: z.string(),
+  items: z.array(OrderItemResponseSchema),
+});
+export type OrderResponse = z.infer<typeof OrderResponseSchema>;

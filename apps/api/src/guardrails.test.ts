@@ -6,10 +6,17 @@ import {
   checkDishCartEligibility,
   isDishEligibleForProfile,
   resolveEffectiveMenuConstraints,
+  validateCartForOrder,
 } from "@bitebridge/core";
+import {
+  computeCartSnapshotHash,
+  generateConfirmationToken,
+  hashConfirmationToken,
+} from "./utils/confirmation.js";
 import {
   AddCartItemRequestSchema,
   MAX_CART_ITEM_QUANTITY,
+  PlaceOrderRequestSchema,
   RestaurantMenuQuerySchema,
   RestaurantSearchQuerySchema,
   UpdateCartItemRequestSchema,
@@ -160,5 +167,51 @@ describe("Task 2 Guardrails & Query Validation (Unit)", () => {
         message: "Cart subtotal (₹320) exceeds your saved budget of ₹300",
       },
     );
+  });
+
+  it("generates hashed confirmation tokens and deterministic order snapshot hashes", () => {
+    const { rawToken, tokenHash } = generateConfirmationToken();
+    assert.ok(rawToken.startsWith("bb_conf_"));
+    assert.notEqual(rawToken, tokenHash);
+    assert.equal(hashConfirmationToken(rawToken), tokenHash);
+    assert.equal(tokenHash.length, 64);
+
+    const hashA = computeCartSnapshotHash(
+      "R001",
+      [
+        { dishId: "D0002", dishName: "B", quantity: 1, unitPrice: 100 },
+        { dishId: "D0001", dishName: "A", quantity: 2, unitPrice: 150 },
+      ],
+      400,
+    );
+    const hashB = computeCartSnapshotHash(
+      "R001",
+      [
+        { dishId: "D0001", dishName: "A", quantity: 2, unitPrice: 150 },
+        { dishId: "D0002", dishName: "B", quantity: 1, unitPrice: 100 },
+      ],
+      400,
+    );
+    assert.equal(hashA, hashB);
+
+    const hashChangedPrice = computeCartSnapshotHash(
+      "R001",
+      [
+        { dishId: "D0001", dishName: "A", quantity: 2, unitPrice: 160 },
+        { dishId: "D0002", dishName: "B", quantity: 1, unitPrice: 100 },
+      ],
+      420,
+    );
+    assert.notEqual(hashA, hashChangedPrice);
+
+    assert.equal(PlaceOrderRequestSchema.safeParse({ confirmationId: rawToken }).success, true);
+    assert.equal(PlaceOrderRequestSchema.safeParse({ confirmationId: "" }).success, false);
+
+    const emptyValidation = validateCartForOrder({
+      restaurant: null,
+      items: [],
+      profile: { diet: "veg", allergens: [], budget: null },
+    });
+    assert.equal(emptyValidation.ok, false);
   });
 });

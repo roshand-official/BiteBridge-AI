@@ -2,6 +2,8 @@ import type {
   Cart,
   CartItem,
   Dish,
+  Order,
+  OrderItem,
   PrismaClient,
   Restaurant,
   User,
@@ -12,6 +14,9 @@ import type {
   CartResponse,
   City,
   DishMenuItem,
+  OrderItemResponse,
+  OrderResponse,
+  OrderStatus,
   PublicUser,
   RestaurantSummary,
   UserProfileResponse,
@@ -110,6 +115,33 @@ export function toCartResponse(cart: CartWithRelations): CartResponse {
     items,
     subtotal,
     totalItems,
+  };
+}
+
+export type OrderWithItems = Order & {
+  items: OrderItem[];
+};
+
+export function toOrderResponse(order: OrderWithItems): OrderResponse {
+  const items: OrderItemResponse[] = order.items.map((item) => ({
+    id: item.id,
+    dishId: item.dishId,
+    dishName: item.dishName,
+    quantity: item.quantity,
+    unitPrice: item.unitPrice,
+    lineTotal: item.unitPrice * item.quantity,
+  }));
+
+  return {
+    id: order.id,
+    userId: order.userId,
+    restaurantId: order.restaurantId,
+    confirmationId: order.confirmationId,
+    deliveryAddress: order.deliveryAddress,
+    totalAmount: order.totalAmount,
+    status: order.status as OrderStatus,
+    createdAt: order.createdAt.toISOString(),
+    items,
   };
 }
 

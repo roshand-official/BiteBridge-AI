@@ -6,6 +6,7 @@ import { errorHandler, notFoundHandler } from "./middleware/error-handler.js";
 import { createAuthRouter } from "./routes/auth.js";
 import { createCartRouter } from "./routes/cart.js";
 import { createHealthRouter } from "./routes/health.js";
+import { createOrdersRouter } from "./routes/orders.js";
 import { createProfileRouter } from "./routes/profile.js";
 import { createRestaurantsRouter } from "./routes/restaurants.js";
 
@@ -26,6 +27,7 @@ export function createApp(env: ApiEnv, prismaClient?: PrismaClient): Express {
   app.use(createProfileRouter(env, prisma));
   app.use(createRestaurantsRouter(env, prisma));
   app.use(createCartRouter(env, prisma));
+  app.use(createOrdersRouter(env, prisma));
 
   app.use(notFoundHandler);
   app.use(errorHandler);

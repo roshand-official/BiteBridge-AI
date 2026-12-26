@@ -27,6 +27,7 @@ enum CartStatus {
 
 enum OrderStatus {
   pending_confirmation
+  PLACED
   confirmed
   preparing
   delivered
@@ -128,7 +129,7 @@ model Cart {
   restaurant    Restaurant?         @relation(fields: [restaurantId], references: [id], onDelete: SetNull)
   items         CartItem[]
   confirmations OrderConfirmation[]
-  order         Order?
+  orders        Order[]
 
   @@index([userId, status])
   @@map("carts")
@@ -175,7 +176,7 @@ model Order {
   id              String      @id @default(uuid()) @db.Uuid
   userId          String      @map("user_id") @db.Uuid
   restaurantId    String      @map("restaurant_id") @db.VarChar(16)
-  cartId          String?     @unique @map("cart_id") @db.Uuid
+  cartId          String?     @map("cart_id") @db.Uuid
   confirmationId  String?     @unique @map("confirmation_id") @db.Uuid
   deliveryAddress String      @map("delivery_address")
   totalAmount     Int         @map("total_amount")
@@ -191,6 +192,7 @@ model Order {
 
   @@index([userId, createdAt])
   @@index([restaurantId])
+  @@index([cartId])
   @@map("orders")
 }
 

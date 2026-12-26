@@ -16,6 +16,7 @@ const EnvSchema = z.object({
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
   JWT_SECRET: z.string().min(32, "JWT_SECRET must be at least 32 characters"),
   JWT_EXPIRES_IN: z.string().min(1).default("1h"),
+  ORDER_CONFIRMATION_TTL_SECONDS: z.coerce.number().int().positive().default(600),
 });
 
 export type ApiEnv = z.infer<typeof EnvSchema>;

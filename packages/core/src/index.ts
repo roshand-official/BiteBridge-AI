@@ -8,3 +8,11 @@ export {
   type EffectiveMenuConstraints,
   type GuardrailProfile,
 } from "./guardrails.js";
+
+export {
+  validateCartForOrder,
+  type CartOrderValidationResult,
+  type CartSnapshotItem,
+  type OrderEvaluationItem,
+  type ValidatedOrderSummary,
+} from "./orders.js";
