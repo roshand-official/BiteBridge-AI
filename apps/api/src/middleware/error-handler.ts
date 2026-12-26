@@ -63,6 +63,21 @@ export function errorHandler(
     return;
   }
 
+  if (
+    typeof err === "object" &&
+    err !== null &&
+    "code" in err &&
+    (err as { code?: unknown }).code === "P2034"
+  ) {
+    res.status(409).json({
+      error: {
+        code: "CART_CONFLICT",
+        message: "Concurrent modification detected; please retry",
+      },
+    });
+    return;
+  }
+
   const message = err instanceof Error ? err.message : "Internal server error";
   res.status(500).json({
     error: {

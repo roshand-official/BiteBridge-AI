@@ -3,12 +3,16 @@ import { describe, it } from "node:test";
 import {
   buildMenuDishWhere,
   buildRestaurantSearchWhere,
+  checkDishCartEligibility,
   isDishEligibleForProfile,
   resolveEffectiveMenuConstraints,
 } from "@bitebridge/core";
 import {
+  AddCartItemRequestSchema,
+  MAX_CART_ITEM_QUANTITY,
   RestaurantMenuQuerySchema,
   RestaurantSearchQuerySchema,
+  UpdateCartItemRequestSchema,
 } from "@bitebridge/shared";
 
 describe("Task 2 Guardrails & Query Validation (Unit)", () => {
@@ -111,5 +115,50 @@ describe("Task 2 Guardrails & Query Validation (Unit)", () => {
     assert.equal(RestaurantMenuQuerySchema.safeParse({ jainFriendly: "maybe" }).success, false);
     assert.equal(RestaurantMenuQuerySchema.safeParse({ maxPrice: "-10" }).success, false);
     assert.equal(RestaurantMenuQuerySchema.safeParse({ spiceLevel: "9" }).success, false);
+  });
+
+  it("validates cart item schemas and cart eligibility guardrails", () => {
+    assert.equal(AddCartItemRequestSchema.safeParse({ dishId: "D0001", quantity: 2 }).success, true);
+    assert.equal(AddCartItemRequestSchema.safeParse({ dishId: "", quantity: 1 }).success, false);
+    assert.equal(AddCartItemRequestSchema.safeParse({ dishId: "D0001", quantity: 0 }).success, false);
+    assert.equal(
+      AddCartItemRequestSchema.safeParse({ dishId: "D0001", quantity: MAX_CART_ITEM_QUANTITY + 1 }).success,
+      false,
+    );
+    assert.equal(UpdateCartItemRequestSchema.safeParse({ quantity: 1.5 }).success, false);
+
+    const vegProfile = { diet: "veg" as const, allergens: ["peanut"], budget: 300 };
+    assert.deepEqual(
+      checkDishCartEligibility(
+        { vegType: "nonveg", jainFriendly: false, allergens: [], price: 150 },
+        vegProfile,
+        150,
+      ).ok,
+      false,
+    );
+    assert.deepEqual(
+      checkDishCartEligibility(
+        { vegType: "veg", jainFriendly: true, allergens: ["peanut"], price: 150 },
+        vegProfile,
+        150,
+      ),
+      {
+        ok: false,
+        code: "ALLERGEN_RESTRICTION",
+        message: "Dish contains allergen(s) excluded by your profile: peanut",
+      },
+    );
+    assert.deepEqual(
+      checkDishCartEligibility(
+        { vegType: "veg", jainFriendly: true, allergens: [], price: 160 },
+        vegProfile,
+        320,
+      ),
+      {
+        ok: false,
+        code: "BUDGET_EXCEEDED",
+        message: "Cart subtotal (₹320) exceeds your saved budget of ₹300",
+      },
+    );
   });
 });

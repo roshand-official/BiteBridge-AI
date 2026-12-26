@@ -1,5 +1,15 @@
-import type { Dish, PrismaClient, Restaurant, User, UserProfile } from "@bitebridge/db";
 import type {
+  Cart,
+  CartItem,
+  Dish,
+  PrismaClient,
+  Restaurant,
+  User,
+  UserProfile,
+} from "@bitebridge/db";
+import type {
+  CartItemResponse,
+  CartResponse,
   City,
   DishMenuItem,
   PublicUser,
@@ -57,6 +67,49 @@ export function toDishMenuItem(dish: Dish): DishMenuItem {
     spiceLevel: dish.spiceLevel,
     prepMinutes: dish.prepMinutes,
     rating: dish.rating,
+  };
+}
+
+export type CartWithRelations = Cart & {
+  restaurant: Restaurant | null;
+  items: Array<CartItem & { dish: Dish }>;
+};
+
+export function toEmptyCartResponse(): CartResponse {
+  return {
+    id: null,
+    restaurantId: null,
+    restaurant: null,
+    version: 0,
+    status: "active",
+    items: [],
+    subtotal: 0,
+    totalItems: 0,
+  };
+}
+
+export function toCartResponse(cart: CartWithRelations): CartResponse {
+  const items: CartItemResponse[] = cart.items.map((item) => ({
+    id: item.id,
+    dishId: item.dishId,
+    quantity: item.quantity,
+    unitPrice: item.unitPrice,
+    lineTotal: item.unitPrice * item.quantity,
+    dish: toDishMenuItem(item.dish),
+  }));
+
+  const subtotal = items.reduce((sum, item) => sum + item.lineTotal, 0);
+  const totalItems = items.reduce((sum, item) => sum + item.quantity, 0);
+
+  return {
+    id: cart.id,
+    restaurantId: cart.restaurantId,
+    restaurant: cart.restaurant ? toRestaurantSummary(cart.restaurant) : null,
+    version: cart.version,
+    status: cart.status,
+    items,
+    subtotal,
+    totalItems,
   };
 }
 

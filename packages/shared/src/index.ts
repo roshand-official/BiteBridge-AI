@@ -253,3 +253,54 @@ export const RestaurantMenuResponseSchema = z.object({
   pagination: PaginationMetaSchema,
 });
 export type RestaurantMenuResponse = z.infer<typeof RestaurantMenuResponseSchema>;
+
+export const MAX_CART_ITEM_QUANTITY = 20;
+
+export const AddCartItemRequestSchema = z.object({
+  dishId: z.string().trim().min(1, "Dish ID is required").max(16),
+  quantity: z
+    .number()
+    .int("Quantity must be an integer")
+    .min(1, "Quantity must be at least 1")
+    .max(MAX_CART_ITEM_QUANTITY, `Quantity cannot exceed ${MAX_CART_ITEM_QUANTITY}`),
+});
+export type AddCartItemRequest = z.infer<typeof AddCartItemRequestSchema>;
+
+export const CartItemParamsSchema = z.object({
+  dishId: z.string().trim().min(1, "Dish ID is required").max(16),
+});
+export type CartItemParams = z.infer<typeof CartItemParamsSchema>;
+
+export const UpdateCartItemRequestSchema = z.object({
+  quantity: z
+    .number()
+    .int("Quantity must be an integer")
+    .min(1, "Quantity must be at least 1")
+    .max(MAX_CART_ITEM_QUANTITY, `Quantity cannot exceed ${MAX_CART_ITEM_QUANTITY}`),
+});
+export type UpdateCartItemRequest = z.infer<typeof UpdateCartItemRequestSchema>;
+
+export const CartItemResponseSchema = z.object({
+  id: z.string().uuid(),
+  dishId: z.string().min(1),
+  quantity: z.number().int().positive(),
+  unitPrice: z.number().int().positive(),
+  lineTotal: z.number().int().nonnegative(),
+  dish: DishMenuItemSchema,
+});
+export type CartItemResponse = z.infer<typeof CartItemResponseSchema>;
+
+export const CartStatusSchema = z.enum(["active", "checked_out", "abandoned"]);
+export type CartStatus = z.infer<typeof CartStatusSchema>;
+
+export const CartResponseSchema = z.object({
+  id: z.string().uuid().nullable(),
+  restaurantId: z.string().nullable(),
+  restaurant: RestaurantSummarySchema.nullable(),
+  version: z.number().int().nonnegative(),
+  status: CartStatusSchema,
+  items: z.array(CartItemResponseSchema),
+  subtotal: z.number().int().nonnegative(),
+  totalItems: z.number().int().nonnegative(),
+});
+export type CartResponse = z.infer<typeof CartResponseSchema>;

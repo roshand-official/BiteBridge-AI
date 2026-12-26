@@ -177,3 +177,68 @@ export function isDishEligibleForProfile(
 
   return true;
 }
+
+export type CartEligibilityResult =
+  | { ok: true }
+  | {
+      ok: false;
+      code: "DIETARY_RESTRICTION" | "ALLERGEN_RESTRICTION" | "BUDGET_EXCEEDED";
+      message: string;
+    };
+
+/**
+ * Validates whether a dish and projected cart subtotal satisfy the user's
+ * saved dietary, Jain, allergen, and budget guardrails.
+ */
+export function checkDishCartEligibility(
+  dish: {
+    vegType: VegType;
+    jainFriendly: boolean;
+    allergens: readonly string[];
+    price: number;
+  },
+  profile: GuardrailProfile,
+  projectedSubtotal: number,
+): CartEligibilityResult {
+  const allowedVegTypes = DIET_ALLOWED_VEG_TYPES[profile.diet as Diet] ?? ["veg"];
+  if (!allowedVegTypes.includes(dish.vegType)) {
+    return {
+      ok: false,
+      code: "DIETARY_RESTRICTION",
+      message: `Dish is not compatible with your saved '${profile.diet}' dietary preference`,
+    };
+  }
+
+  if (profile.diet === "jain" && !dish.jainFriendly) {
+    return {
+      ok: false,
+      code: "DIETARY_RESTRICTION",
+      message: "Dish is not marked Jain-friendly for your saved 'jain' dietary preference",
+    };
+  }
+
+  const matchedAllergens = profile.allergens.filter((allergen) =>
+    dish.allergens.includes(allergen),
+  );
+  if (matchedAllergens.length > 0) {
+    return {
+      ok: false,
+      code: "ALLERGEN_RESTRICTION",
+      message: `Dish contains allergen(s) excluded by your profile: ${matchedAllergens.join(", ")}`,
+    };
+  }
+
+  if (
+    profile.budget !== null &&
+    profile.budget !== undefined &&
+    projectedSubtotal > profile.budget
+  ) {
+    return {
+      ok: false,
+      code: "BUDGET_EXCEEDED",
+      message: `Cart subtotal (₹${projectedSubtotal}) exceeds your saved budget of ₹${profile.budget}`,
+    };
+  }
+
+  return { ok: true };
+}
