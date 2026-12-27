@@ -1,5 +1,5 @@
-import { randomBytes, randomUUID } from "node:crypto";
-import { Router } from "express";
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { Router, type NextFunction, type Request, type Response } from "express";
 import type { PrismaClient } from "@bitebridge/db";
 import {
   EvalTokenRequestSchema,
@@ -7,15 +7,53 @@ import {
   type EvalTokenResponse,
 } from "@bitebridge/shared";
 import type { ApiEnv } from "../config/env.js";
+import { AppError } from "../middleware/error-handler.js";
 import { validateRequest } from "../middleware/validate-request.js";
 import { signAuthToken } from "../utils/jwt.js";
 import { hashPassword } from "../utils/password.js";
 
+function isValidEvalSecret(provided: string, expected: string): boolean {
+  const providedDigest = createHash("sha256").update(provided, "utf8").digest();
+  const expectedDigest = createHash("sha256").update(expected, "utf8").digest();
+  return timingSafeEqual(providedDigest, expectedDigest);
+}
+
+function createEvalAuthMiddleware(env: ApiEnv) {
+  return (req: Request, _res: Response, next: NextFunction): void => {
+    if (env.NODE_ENV === "production" && !env.EVAL_API_SECRET) {
+      next(
+        new AppError(
+          403,
+          "EVAL_DISABLED",
+          "Evaluation token endpoint is disabled in production",
+        ),
+      );
+      return;
+    }
+
+    if (env.EVAL_API_SECRET) {
+      const provided = req.header("x-eval-secret");
+      if (!provided) {
+        next(new AppError(401, "EVAL_UNAUTHORIZED", "x-eval-secret header is required"));
+        return;
+      }
+      if (!isValidEvalSecret(provided, env.EVAL_API_SECRET)) {
+        next(new AppError(403, "EVAL_UNAUTHORIZED", "Invalid x-eval-secret header"));
+        return;
+      }
+    }
+
+    next();
+  };
+}
+
 export function createEvalRouter(env: ApiEnv, prisma: PrismaClient): Router {
   const router = Router();
+  const authorizeEval = createEvalAuthMiddleware(env);
 
   router.post(
     "/api/eval/token",
+    authorizeEval,
     validateRequest({ body: EvalTokenRequestSchema }),
     async (req, res, next) => {
       try {

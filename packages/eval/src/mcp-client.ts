@@ -6,9 +6,13 @@ export async function provisionEvaluatorToken(
   apiBaseUrl: string,
   profile: EvalUserProfileInput,
 ): Promise<string> {
+  const evalSecret = process.env.EVAL_API_SECRET?.trim();
   const res = await fetch(`${apiBaseUrl.replace(/\/+$/, "")}/api/eval/token`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      ...(evalSecret ? { "x-eval-secret": evalSecret } : {}),
+    },
     body: JSON.stringify(profile),
   });
 

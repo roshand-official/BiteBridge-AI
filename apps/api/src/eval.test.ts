@@ -164,4 +164,169 @@ describe("BiteBridge Commerce API — Evaluation Authentication Endpoint", () =>
     createdUserIds.push(p1.user.id, p2.user.id);
     assert.notEqual(p1.user.id, p2.user.id);
   });
+
+  async function withTempServer(
+    customEnv: ApiEnv,
+    fn: (url: string) => Promise<void>,
+  ): Promise<void> {
+    const tempApp = createApp(customEnv, prisma);
+    let tempServer: Server;
+    let tempUrl = "";
+    await new Promise<void>((resolve) => {
+      tempServer = tempApp.listen(0, () => {
+        const addr = tempServer.address() as AddressInfo;
+        tempUrl = `http://127.0.0.1:${addr.port}`;
+        resolve();
+      });
+    });
+
+    try {
+      await fn(tempUrl);
+    } finally {
+      await new Promise<void>((resolve, reject) => {
+        tempServer.close((err) => (err ? reject(err) : resolve()));
+        tempServer.closeAllConnections?.();
+      });
+    }
+  }
+
+  it("returns 403 EVAL_DISABLED in production when EVAL_API_SECRET is not configured and creates no user", async () => {
+    const beforeCount = await prisma.user.count();
+
+    await withTempServer(
+      { ...env, NODE_ENV: "production", EVAL_API_SECRET: undefined },
+      async (url) => {
+        const res = await fetch(`${url}/api/eval/token`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            diet: "veg",
+            allergens: [],
+            city: "Bengaluru",
+            budget: 500,
+          }),
+        });
+
+        assert.equal(res.status, 403);
+        const body = (await res.json()) as { error: { code: string } };
+        assert.equal(body.error.code, "EVAL_DISABLED");
+      },
+    );
+
+    const afterCount = await prisma.user.count();
+    assert.equal(afterCount, beforeCount);
+  });
+
+  it("enforces x-eval-secret in production when EVAL_API_SECRET is configured", async () => {
+    const secret = "prod-eval-secret-key-1234";
+    const payload = {
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+      budget: 500,
+    };
+
+    await withTempServer(
+      { ...env, NODE_ENV: "production", EVAL_API_SECRET: secret },
+      async (url) => {
+        const beforeCount = await prisma.user.count();
+
+        const missingRes = await fetch(`${url}/api/eval/token`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        assert.equal(missingRes.status, 401);
+        const missingBody = (await missingRes.json()) as { error: { code: string } };
+        assert.equal(missingBody.error.code, "EVAL_UNAUTHORIZED");
+
+        const wrongRes = await fetch(`${url}/api/eval/token`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-eval-secret": "wrong-eval-secret-key-1234",
+          },
+          body: JSON.stringify(payload),
+        });
+        assert.equal(wrongRes.status, 403);
+        const wrongBody = (await wrongRes.json()) as { error: { code: string } };
+        assert.equal(wrongBody.error.code, "EVAL_UNAUTHORIZED");
+
+        const midCount = await prisma.user.count();
+        assert.equal(midCount, beforeCount);
+
+        const okRes = await fetch(`${url}/api/eval/token`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-eval-secret": secret,
+          },
+          body: JSON.stringify(payload),
+        });
+        assert.equal(okRes.status, 201);
+        const { token } = (await okRes.json()) as { token: string };
+        assert.ok(typeof token === "string" && token.length > 0);
+
+        const profileRes = await fetch(`${url}/profile`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        assert.equal(profileRes.status, 200);
+        const profile = (await profileRes.json()) as { user: { id: string } };
+        createdUserIds.push(profile.user.id);
+      },
+    );
+  });
+
+  it("enforces x-eval-secret in test/development when EVAL_API_SECRET is configured", async () => {
+    const secret = "dev-eval-secret-key-5678";
+    const payload = {
+      diet: "jain",
+      allergens: [],
+      city: "Mumbai",
+      budget: 700,
+    };
+
+    await withTempServer(
+      { ...env, NODE_ENV: "test", EVAL_API_SECRET: secret },
+      async (url) => {
+        const beforeCount = await prisma.user.count();
+
+        const missingRes = await fetch(`${url}/api/eval/token`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        assert.equal(missingRes.status, 401);
+
+        const wrongRes = await fetch(`${url}/api/eval/token`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-eval-secret": "bad-secret-value-9999",
+          },
+          body: JSON.stringify(payload),
+        });
+        assert.equal(wrongRes.status, 403);
+        assert.equal(await prisma.user.count(), beforeCount);
+
+        const okRes = await fetch(`${url}/api/eval/token`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-eval-secret": secret,
+          },
+          body: JSON.stringify(payload),
+        });
+        assert.equal(okRes.status, 201);
+        const { token } = (await okRes.json()) as { token: string };
+
+        const profileRes = await fetch(`${url}/profile`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        assert.equal(profileRes.status, 200);
+        const profile = (await profileRes.json()) as { user: { id: string } };
+        createdUserIds.push(profile.user.id);
+      },
+    );
+  });
 });

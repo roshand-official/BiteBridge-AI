@@ -19,6 +19,10 @@ const EnvSchema = z.object({
   ORDER_CONFIRMATION_TTL_SECONDS: z.coerce.number().int().positive().default(600),
   MCP_URL: z.string().url().default("http://127.0.0.1:4100/mcp"),
   AGENT_SESSION_TTL_MS: z.coerce.number().int().positive().default(1800000),
+  EVAL_API_SECRET: z.preprocess(
+    (val) => (typeof val === "string" && val.trim() === "" ? undefined : val),
+    z.string().min(16, "EVAL_API_SECRET must be at least 16 characters").optional(),
+  ),
 });
 
 export type ApiEnv = z.infer<typeof EnvSchema>;

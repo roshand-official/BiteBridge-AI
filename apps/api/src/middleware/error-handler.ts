@@ -20,6 +20,14 @@ export function notFoundHandler(req: Request, _res: Response, next: NextFunction
   next(new AppError(404, "NOT_FOUND", `Route ${req.method} ${req.originalUrl} not found`));
 }
 
+function isMalformedJsonError(err: unknown): boolean {
+  if (!(err instanceof SyntaxError)) {
+    return false;
+  }
+  const record = err as unknown as Record<string, unknown>;
+  return record.status === 400 && record.type === "entity.parse.failed";
+}
+
 export function errorHandler(
   err: unknown,
   _req: Request,
@@ -32,6 +40,16 @@ export function errorHandler(
         code: "VALIDATION_ERROR",
         message: "Request validation failed",
         details: err.flatten(),
+      },
+    });
+    return;
+  }
+
+  if (isMalformedJsonError(err)) {
+    res.status(400).json({
+      error: {
+        code: "INVALID_JSON",
+        message: "Malformed JSON request body",
       },
     });
     return;
@@ -78,11 +96,13 @@ export function errorHandler(
     return;
   }
 
-  const message = err instanceof Error ? err.message : "Internal server error";
+  const errorType = err instanceof Error ? err.name : typeof err;
+  console.error(`[api] Unexpected error (${errorType}) handled with 500 INTERNAL_SERVER_ERROR`);
+
   res.status(500).json({
     error: {
       code: "INTERNAL_SERVER_ERROR",
-      message,
+      message: "Internal server error",
     },
   });
 }
