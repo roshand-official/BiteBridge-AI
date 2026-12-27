@@ -18,6 +18,16 @@ export function resolveDefaultDatasetDir(): string {
   return path.resolve(currentDir, "../../../dataset/twiggy_genie_v1");
 }
 
+const DEFAULT_BATCH_SIZE = 500;
+
+function chunkArray<T>(items: readonly T[], size: number): T[][] {
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    chunks.push(items.slice(i, i + size));
+  }
+  return chunks;
+}
+
 export async function importDataset(
   prisma: PrismaClient,
   datasetDir: string = resolveDefaultDatasetDir(),
@@ -28,70 +38,48 @@ export async function importDataset(
   const restaurants = RestaurantsArraySchema.parse(JSON.parse(restaurantsRaw));
   const dishes = DishesArraySchema.parse(JSON.parse(dishesRaw));
 
-  await prisma.$transaction(
-    async (tx) => {
-      for (const r of restaurants) {
-        await tx.restaurant.upsert({
-          where: { id: r.id },
-          create: {
-            id: r.id,
-            name: r.name,
-            city: r.city,
-            cuisine: r.cuisine,
-            description: r.description,
-            lat: r.lat,
-            lng: r.lng,
-            rating: r.rating,
-            openHours: r.open_hours,
-            isOpen: r.is_open,
-            priceBand: r.price_band,
-          },
-          update: {
-            name: r.name,
-            city: r.city,
-            cuisine: r.cuisine,
-            description: r.description,
-            lat: r.lat,
-            lng: r.lng,
-            rating: r.rating,
-            openHours: r.open_hours,
-            isOpen: r.is_open,
-            priceBand: r.price_band,
-          },
-        });
-      }
+  const restaurantRows = restaurants.map((r) => ({
+    id: r.id,
+    name: r.name,
+    city: r.city,
+    cuisine: r.cuisine,
+    description: r.description,
+    lat: r.lat,
+    lng: r.lng,
+    rating: r.rating,
+    openHours: r.open_hours,
+    isOpen: r.is_open,
+    priceBand: r.price_band,
+  }));
 
-      for (const d of dishes) {
-        await tx.dish.upsert({
-          where: { id: d.id },
-          create: {
-            id: d.id,
-            restaurantId: d.restaurant_id,
-            name: d.name,
-            vegType: d.veg_type,
-            jainFriendly: d.jain_friendly,
-            spiceLevel: d.spice_level,
-            allergens: d.allergens,
-            price: d.price,
-            prepMinutes: d.prep_minutes,
-            rating: d.rating,
-          },
-          update: {
-            restaurantId: d.restaurant_id,
-            name: d.name,
-            vegType: d.veg_type,
-            jainFriendly: d.jain_friendly,
-            spiceLevel: d.spice_level,
-            allergens: d.allergens,
-            price: d.price,
-            prepMinutes: d.prep_minutes,
-            rating: d.rating,
-          },
-        });
-      }
-    },
-    { timeout: 60000 },
-  );
+  const dishRows = dishes.map((d) => ({
+    id: d.id,
+    restaurantId: d.restaurant_id,
+    name: d.name,
+    vegType: d.veg_type,
+    jainFriendly: d.jain_friendly,
+    spiceLevel: d.spice_level,
+    allergens: d.allergens,
+    price: d.price,
+    prepMinutes: d.prep_minutes,
+    rating: d.rating,
+  }));
+
+  // Insert parent restaurants before dishes to satisfy foreign-key constraints,
+  // using batched createMany({ skipDuplicates: true }) to avoid P2028 transaction timeouts.
+  for (const batch of chunkArray(restaurantRows, DEFAULT_BATCH_SIZE)) {
+    await prisma.restaurant.createMany({
+      data: batch,
+      skipDuplicates: true,
+    });
+  }
+
+  for (const batch of chunkArray(dishRows, DEFAULT_BATCH_SIZE)) {
+    await prisma.dish.createMany({
+      data: batch,
+      skipDuplicates: true,
+    });
+  }
 
   return {
     restaurantsUpserted: restaurants.length,
