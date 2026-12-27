@@ -9,8 +9,10 @@ import { after, before, describe, it } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { MAX_CART_ITEM_QUANTITY, type Dish, type Restaurant } from "@bitebridge/shared";
-import { createMcpHttpApp } from "./server.js";
+import express from "express";
+import type { Dish, Restaurant } from "@bitebridge/shared";
+import { MAX_CART_ITEM_QUANTITY } from "@bitebridge/shared";
+import { createMcpHttpApp, mcpErrorHandler } from "./server.js";
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(currentDir, "../../..");
@@ -1037,6 +1039,90 @@ describe("BiteBridge Official MCP Server (Streamable HTTP)", () => {
       await conn1.client.close();
       await conn2.transport.close();
       await conn2.client.close();
+    }
+  });
+
+  it("returns 400 JSON-RPC -32700 for malformed JSON and 413 PAYLOAD_TOO_LARGE for oversized bodies on /mcp", async () => {
+    const user = await registerUser({ prefix: "mcpJsonErr", diet: "veg" });
+
+    const malformedRes = await fetch(mcpUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${user.token}`,
+      },
+      body: '{"jsonrpc": "2.0", "id": ',
+    });
+    assert.equal(malformedRes.status, 400);
+    const malformedBody = (await malformedRes.json()) as {
+      jsonrpc: string;
+      error: { code: number; message: string };
+      id: null;
+    };
+    assert.equal(malformedBody.jsonrpc, "2.0");
+    assert.equal(malformedBody.error.code, -32700);
+    assert.equal(malformedBody.error.message, "Parse error: Malformed JSON");
+    assert.equal(malformedBody.id, null);
+
+    const oversizedRes = await fetch(mcpUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${user.token}`,
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", pad: "x".repeat(1_100_000) }),
+    });
+    assert.equal(oversizedRes.status, 413);
+    const oversizedText = await oversizedRes.text();
+    assert.ok(!oversizedText.includes("PayloadTooLargeError"));
+    assert.ok(!oversizedText.includes("at "));
+    const oversizedBody = JSON.parse(oversizedText) as {
+      error: { code: string; message: string };
+    };
+    assert.equal(oversizedBody.error.code, "PAYLOAD_TOO_LARGE");
+    assert.equal(oversizedBody.error.message, "Request body exceeds maximum allowed size");
+  });
+
+  it("sanitizes unexpected middleware errors with JSON-RPC -32603 without leaking secrets", async () => {
+    const testApp = express();
+    testApp.get("/boom", () => {
+      throw new Error("postgresql://admin:supersecret@localhost:5432/bitebridge");
+    });
+    testApp.use(mcpErrorHandler);
+
+    let boomServer: Server | undefined;
+    try {
+      const boomUrl = await new Promise<string>((resolve) => {
+        boomServer = testApp.listen(0, () => {
+          const addr = boomServer!.address() as AddressInfo;
+          resolve(`http://127.0.0.1:${addr.port}/boom`);
+        });
+      });
+
+      const res = await fetch(boomUrl);
+      assert.equal(res.status, 500);
+      const text = await res.text();
+      assert.ok(!text.includes("postgresql"));
+      assert.ok(!text.includes("supersecret"));
+      assert.ok(!text.includes("bitebridge"));
+      assert.ok(!text.includes("at "));
+
+      const body = JSON.parse(text) as {
+        jsonrpc: string;
+        error: { code: number; message: string };
+        id: null;
+      };
+      assert.equal(body.jsonrpc, "2.0");
+      assert.equal(body.error.code, -32603);
+      assert.equal(body.error.message, "Internal server error");
+      assert.equal(body.id, null);
+    } finally {
+      if (boomServer) {
+        await new Promise<void>((resolve, reject) => {
+          boomServer!.close((err) => (err ? reject(err) : resolve()));
+          boomServer!.closeAllConnections?.();
+        });
+      }
     }
   });
 });

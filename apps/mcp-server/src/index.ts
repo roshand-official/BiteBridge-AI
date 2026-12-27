@@ -1,5 +1,6 @@
 import { loadEnv } from "./config/env.js";
 import { createMcpHttpApp } from "./server.js";
+import { createGracefulShutdown } from "./shutdown.js";
 
 const env = loadEnv();
 const app = createMcpHttpApp(env);
@@ -10,12 +11,9 @@ const server = app.listen(env.MCP_PORT, () => {
   );
 });
 
-function shutdown(signal: string): void {
-  console.log(`[mcp-server] Received ${signal}, shutting down...`);
-  server.close(() => {
-    process.exit(0);
-  });
-}
+const shutdown = createGracefulShutdown(server, {
+  serviceName: "mcp-server",
+});
 
-process.on("SIGINT", () => shutdown("SIGINT"));
-process.on("SIGTERM", () => shutdown("SIGTERM"));
+process.on("SIGINT", () => void shutdown("SIGINT"));
+process.on("SIGTERM", () => void shutdown("SIGTERM"));

@@ -28,6 +28,27 @@ function isMalformedJsonError(err: unknown): boolean {
   return record.status === 400 && record.type === "entity.parse.failed";
 }
 
+function isPayloadTooLargeError(err: unknown): boolean {
+  if (typeof err !== "object" || err === null) {
+    return false;
+  }
+  const record = err as Record<string, unknown>;
+  return record.status === 413 && record.type === "entity.too.large";
+}
+
+const DB_UNAVAILABLE_PRISMA_CODES = new Set(["P1001", "P1008", "P2024"]);
+
+function isDatabaseUnavailableError(err: unknown): boolean {
+  if (typeof err !== "object" || err === null) {
+    return false;
+  }
+  const record = err as { code?: unknown; name?: unknown };
+  if (typeof record.code === "string" && DB_UNAVAILABLE_PRISMA_CODES.has(record.code)) {
+    return true;
+  }
+  return record.name === "PrismaClientInitializationError";
+}
+
 export function errorHandler(
   err: unknown,
   _req: Request,
@@ -50,6 +71,16 @@ export function errorHandler(
       error: {
         code: "INVALID_JSON",
         message: "Malformed JSON request body",
+      },
+    });
+    return;
+  }
+
+  if (isPayloadTooLargeError(err)) {
+    res.status(413).json({
+      error: {
+        code: "PAYLOAD_TOO_LARGE",
+        message: "Request body exceeds maximum allowed size",
       },
     });
     return;
@@ -91,6 +122,16 @@ export function errorHandler(
       error: {
         code: "CART_CONFLICT",
         message: "Concurrent modification detected; please retry",
+      },
+    });
+    return;
+  }
+
+  if (isDatabaseUnavailableError(err)) {
+    res.status(503).json({
+      error: {
+        code: "SERVICE_UNAVAILABLE",
+        message: "Database service temporarily unavailable",
       },
     });
     return;

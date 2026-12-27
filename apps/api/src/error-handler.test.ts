@@ -58,6 +58,21 @@ app.get("/prisma-p2024", () => {
   );
 });
 
+app.get("/prisma-p1008", () => {
+  throw Object.assign(
+    new Error("Operations timed out after 5000ms on postgresql://admin:secret@localhost:5432/bitebridge"),
+    { code: "P1008" },
+  );
+});
+
+app.get("/prisma-init-error", () => {
+  const err = new Error(
+    "Invalid `prisma.user.findUnique()` invocation at postgresql://admin:secret@localhost:5432/bitebridge",
+  );
+  err.name = "PrismaClientInitializationError";
+  throw err;
+});
+
 app.use(notFoundHandler);
 app.use(errorHandler);
 
@@ -172,10 +187,10 @@ describe("API Error Handler Middleware", () => {
     );
   });
 
-  it("sanitizes database connectivity (P1001) and pool timeout (P2024) errors without exposing URLs or SQL", async () => {
-    for (const path of ["/prisma-p1001", "/prisma-p2024"]) {
+  it("maps database connectivity (P1001, P1008), pool timeout (P2024), and initialization errors to 503 without exposing URLs or SQL", async () => {
+    for (const path of ["/prisma-p1001", "/prisma-p1008", "/prisma-p2024", "/prisma-init-error"]) {
       const res = await fetch(`${baseUrl}${path}`);
-      assert.equal(res.status, 500);
+      assert.equal(res.status, 503);
       const text = await res.text();
       assert.ok(!text.includes("postgresql"));
       assert.ok(!text.includes("secret"));
@@ -184,26 +199,24 @@ describe("API Error Handler Middleware", () => {
       assert.ok(!text.includes("at "));
 
       const body = JSON.parse(text) as { error: { code: string; message: string } };
-      assert.equal(body.error.code, "INTERNAL_SERVER_ERROR");
-      assert.equal(body.error.message, "Internal server error");
+      assert.equal(body.error.code, "SERVICE_UNAVAILABLE");
+      assert.equal(body.error.message, "Database service temporarily unavailable");
     }
   });
 
-  it("handles oversized (> 1mb) JSON payloads safely without exposing stack traces", async () => {
-    // Current behavior: express.json({ limit: "1mb" }) emits PayloadTooLargeError (status 413),
-    // which errorHandler currently sanitizes as 500 INTERNAL_SERVER_ERROR without leaking details.
+  it("returns 413 PAYLOAD_TOO_LARGE for oversized (> 1mb) JSON payloads without exposing stack traces", async () => {
     const oversizedPayload = JSON.stringify({ data: "x".repeat(1_100_000) });
     const res = await fetch(`${baseUrl}/echo`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: oversizedPayload,
     });
-    assert.equal(res.status, 500);
+    assert.equal(res.status, 413);
     const text = await res.text();
     assert.ok(!text.includes("PayloadTooLargeError"));
     assert.ok(!text.includes("at "));
     const body = JSON.parse(text) as { error: { code: string; message: string } };
-    assert.equal(body.error.code, "INTERNAL_SERVER_ERROR");
-    assert.equal(body.error.message, "Internal server error");
+    assert.equal(body.error.code, "PAYLOAD_TOO_LARGE");
+    assert.equal(body.error.message, "Request body exceeds maximum allowed size");
   });
 });

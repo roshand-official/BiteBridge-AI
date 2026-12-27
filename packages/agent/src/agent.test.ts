@@ -541,4 +541,217 @@ describe("BiteBridge Genie Agent (Real MCP + API Integration)", () => {
       await new Promise<void>((resolve) => mockMcpServer.close(() => resolve()));
     }
   });
+
+  it("clears failed MCP client/transport on mid-session error without retrying mutating tools and reconnects on next turn", async () => {
+    const http = await import("node:http");
+    let initializeCount = 0;
+    const toolCallsSeen: string[] = [];
+
+    const mockMcpServer = http.createServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk as Buffer);
+      if (req.method !== "POST") {
+        res.statusCode = 405;
+        res.end();
+        return;
+      }
+
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
+        id?: number;
+        method?: string;
+        params?: { name?: string };
+      };
+      res.setHeader("Content-Type", "application/json");
+      if (body.method === "initialize") {
+        initializeCount += 1;
+        res.end(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: body.id,
+            result: {
+              protocolVersion: "2024-11-05",
+              capabilities: { tools: {} },
+              serverInfo: { name: "mock-mcp", version: "0.1.0" },
+            },
+          }),
+        );
+        return;
+      }
+      if (body.method === "tools/call") {
+        const toolName = body.params?.name ?? "";
+        toolCallsSeen.push(toolName);
+        if (toolName === "place_order") {
+          // Simulate abrupt mid-session transport drop
+          req.socket.destroy();
+          return;
+        }
+        if (toolName === "view_cart") {
+          res.end(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: body.id,
+              result: {
+                content: [
+                  {
+                    type: "text",
+                    text: JSON.stringify({
+                      items: [{ dish: { name: "Masala Dosa" }, quantity: 1, lineTotal: 150 }],
+                      subtotal: 150,
+                      totalItems: 1,
+                    }),
+                  },
+                ],
+                structuredContent: {
+                  items: [{ dish: { name: "Masala Dosa" }, quantity: 1, lineTotal: 150 }],
+                  subtotal: 150,
+                  totalItems: 1,
+                },
+              },
+            }),
+          );
+          return;
+        }
+      }
+      res.end(JSON.stringify({ jsonrpc: "2.0", id: body.id, result: {} }));
+    });
+
+    const mockPort = await new Promise<number>((resolve) => {
+      mockMcpServer.listen(0, "127.0.0.1", () => {
+        resolve((mockMcpServer.address() as { port: number }).port);
+      });
+    });
+
+    const agent = new GenieAgent({
+      mcpUrl: `http://127.0.0.1:${mockPort}/mcp`,
+      apiBaseUrl: "http://127.0.0.1:1",
+      token: "unused-token",
+      userCity: "Bengaluru",
+    });
+
+    try {
+      // Seed pending confirmation state so "confirm" triggers mutating place_order
+      const privateAgent = agent as unknown as {
+        state: {
+          confirmationStage: string;
+          pendingConfirmationId: string;
+          pendingSubtotal: number;
+        };
+        client: unknown;
+        transport: unknown;
+      };
+      privateAgent.state.confirmationStage = "awaiting_first_confirmation";
+      privateAgent.state.pendingConfirmationId = "bb_conf_test_drop";
+      privateAgent.state.pendingSubtotal = 150;
+
+      // Turn 1: transport drops during place_order -> fails safely, no automatic retry, client/transport cleared
+      const turn1 = await agent.handleTurn("confirm");
+      assert.equal(turn1.placedOrderId, undefined);
+      assert.match(turn1.reply, /error communicating with the ordering service/i);
+      assert.deepEqual(toolCallsSeen, ["place_order"]);
+      assert.equal(initializeCount, 1);
+      assert.equal(privateAgent.client, null);
+      assert.equal(privateAgent.transport, null);
+
+      // Idempotent close() is safe even when already cleared
+      await agent.close();
+      await agent.close();
+
+      // Turn 2: establishes a fresh MCP connection and succeeds, preserving conversation history
+      const turn2 = await agent.handleTurn("view cart");
+      assert.equal(initializeCount, 2);
+      assert.match(turn2.reply, /1 item\(s\) totaling ₹150/);
+      assert.ok(agent.getHistory().length >= 4);
+    } finally {
+      await agent.close();
+      await new Promise<void>((resolve) => mockMcpServer.close(() => resolve()));
+    }
+  });
+
+  it("does not clear or close a newer MCP connection when an older failed callTool cleans up", async () => {
+    const agent = new GenieAgent({
+      mcpUrl: "http://127.0.0.1:1/mcp",
+      token: "unused-token",
+      userCity: "Bengaluru",
+    });
+
+    let oldClientClosed = 0;
+    let oldTransportClosed = 0;
+    let newClientClosed = 0;
+    let newTransportClosed = 0;
+    let newClientCallCount = 0;
+
+    let rejectOldCall!: (err: Error) => void;
+    let markOldCallStarted!: () => void;
+    const oldCallStartedPromise = new Promise<void>((resolve) => {
+      markOldCallStarted = resolve;
+    });
+    const oldTransport = {
+      close: async () => {
+        oldTransportClosed += 1;
+      },
+    };
+    const oldClient = {
+      callTool: () =>
+        new Promise((_resolve, reject) => {
+          rejectOldCall = reject;
+          markOldCallStarted();
+        }),
+      close: async () => {
+        oldClientClosed += 1;
+      },
+    };
+
+    const newTransport = {
+      close: async () => {
+        newTransportClosed += 1;
+      },
+    };
+    const newClient = {
+      callTool: async () => {
+        newClientCallCount += 1;
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({ items: [], subtotal: 0, totalItems: 0 }),
+            },
+          ],
+          structuredContent: { items: [], subtotal: 0, totalItems: 0 },
+        };
+      },
+      close: async () => {
+        newClientClosed += 1;
+      },
+    };
+
+    const privateAgent = agent as unknown as {
+      client: unknown;
+      transport: unknown;
+    };
+    privateAgent.client = oldClient;
+    privateAgent.transport = oldTransport;
+
+    // Start turn on oldClient, wait until oldClient.callTool is in flight, then swap in a newer connection
+    const pendingTurn = agent.handleTurn("view cart");
+    await oldCallStartedPromise;
+    privateAgent.client = newClient;
+    privateAgent.transport = newTransport;
+
+    rejectOldCall(new Error("old transport failed"));
+    const failedTurn = await pendingTurn;
+    assert.match(failedTurn.reply, /error communicating with the ordering service/i);
+
+    // Only the old connection should be closed; the newer connection must stay intact
+    assert.equal(oldClientClosed, 1);
+    assert.equal(oldTransportClosed, 1);
+    assert.equal(newClientClosed, 0);
+    assert.equal(newTransportClosed, 0);
+    assert.equal(privateAgent.client, newClient);
+    assert.equal(privateAgent.transport, newTransport);
+
+    // Next turn uses the intact newer connection
+    const nextTurn = await agent.handleTurn("view cart");
+    assert.equal(newClientCallCount, 1);
+    assert.match(nextTurn.reply, /cart is currently empty/i);
+  });
 });

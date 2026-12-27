@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import express, { type Express, type Request, type Response } from "express";
+import express, { type Express, type NextFunction, type Request, type Response } from "express";
 import helmet from "helmet";
 import type { HealthStatus } from "@bitebridge/shared";
 import {
@@ -199,5 +199,69 @@ export function createMcpHttpApp(env: McpEnv): Express {
   app.get("/mcp", handleMethodNotAllowed);
   app.delete("/mcp", handleMethodNotAllowed);
 
+  app.use(mcpErrorHandler);
+
   return app;
+}
+
+function isMalformedJsonError(err: unknown): boolean {
+  if (!(err instanceof SyntaxError)) {
+    return false;
+  }
+  const record = err as unknown as Record<string, unknown>;
+  return record.status === 400 && record.type === "entity.parse.failed";
+}
+
+function isPayloadTooLargeError(err: unknown): boolean {
+  if (typeof err !== "object" || err === null) {
+    return false;
+  }
+  const record = err as Record<string, unknown>;
+  return record.status === 413 && record.type === "entity.too.large";
+}
+
+export function mcpErrorHandler(
+  err: unknown,
+  _req: Request,
+  res: Response,
+  next: NextFunction,
+): void {
+  if (res.headersSent) {
+    next(err);
+    return;
+  }
+
+  if (isMalformedJsonError(err)) {
+    res.status(400).json({
+      jsonrpc: "2.0",
+      error: {
+        code: -32700,
+        message: "Parse error: Malformed JSON",
+      },
+      id: null,
+    });
+    return;
+  }
+
+  if (isPayloadTooLargeError(err)) {
+    res.status(413).json({
+      error: {
+        code: "PAYLOAD_TOO_LARGE",
+        message: "Request body exceeds maximum allowed size",
+      },
+    });
+    return;
+  }
+
+  const errorType = err instanceof Error ? err.name : typeof err;
+  console.error(`[mcp-server] Unexpected middleware error (${errorType})`);
+
+  res.status(500).json({
+    jsonrpc: "2.0",
+    error: {
+      code: -32603,
+      message: "Internal server error",
+    },
+    id: null,
+  });
 }

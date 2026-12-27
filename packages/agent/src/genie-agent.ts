@@ -136,20 +136,37 @@ export class GenieAgent {
       name: "bitebridge-genie-agent",
       version: "0.1.0",
     });
-    await client.connect(transport);
-    this.transport = transport;
-    this.client = client;
+    try {
+      await client.connect(transport);
+      this.transport = transport;
+      this.client = client;
+    } catch (error) {
+      await transport.close().catch(() => {});
+      await client.close().catch(() => {});
+      throw error;
+    }
+  }
+
+  private async closeConnection(
+    client: Client | null,
+    transport: StreamableHTTPClientTransport | null,
+  ): Promise<void> {
+    if (this.client === client) {
+      this.client = null;
+    }
+    if (this.transport === transport) {
+      this.transport = null;
+    }
+    if (transport) {
+      await transport.close().catch(() => {});
+    }
+    if (client) {
+      await client.close().catch(() => {});
+    }
   }
 
   public async close(): Promise<void> {
-    if (this.transport) {
-      await this.transport.close().catch(() => {});
-      this.transport = null;
-    }
-    if (this.client) {
-      await this.client.close().catch(() => {});
-      this.client = null;
-    }
+    await this.closeConnection(this.client, this.transport);
   }
 
   private async callMcpTool(
@@ -158,8 +175,16 @@ export class GenieAgent {
     toolCalls: string[],
   ): Promise<McpCallOutcome> {
     await this.connect();
+    const client = this.client!;
+    const transport = this.transport;
     toolCalls.push(name);
-    const result = await this.client!.callTool({ name, arguments: args });
+    let result: Awaited<ReturnType<Client["callTool"]>>;
+    try {
+      result = await client.callTool({ name, arguments: args });
+    } catch (error) {
+      await this.closeConnection(client, transport);
+      throw error;
+    }
     let data: Record<string, unknown> = {};
     if (result.structuredContent && typeof result.structuredContent === "object") {
       data = result.structuredContent as Record<string, unknown>;

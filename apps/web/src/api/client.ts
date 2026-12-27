@@ -44,6 +44,9 @@ export class ApiClientError extends Error {
   }
 }
 
+export const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
+export const AGENT_CHAT_TIMEOUT_MS = 30_000;
+
 const API_BASE_URL = (
   import.meta.env.VITE_API_BASE_URL?.trim() || "http://localhost:4000"
 ).replace(/\/+$/, "");
@@ -55,6 +58,7 @@ async function requestJson<T>(
     token?: string;
     body?: unknown;
     signal?: AbortSignal;
+    timeoutMs?: number;
   },
 ): Promise<T> {
   const headers: Record<string, string> = {
@@ -68,15 +72,48 @@ async function requestJson<T>(
     headers["Content-Type"] = "application/json";
   }
 
+  const timeoutMs = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+  const requestController = new AbortController();
+  let timedOut = false;
+
+  const onCallerAbort = (): void => {
+    requestController.abort();
+  };
+
+  if (options.signal) {
+    if (options.signal.aborted) {
+      requestController.abort();
+    } else {
+      options.signal.addEventListener("abort", onCallerAbort, { once: true });
+    }
+  }
+
+  const timeoutId =
+    timeoutMs > 0
+      ? globalThis.setTimeout(() => {
+          timedOut = true;
+          requestController.abort();
+        }, timeoutMs)
+      : undefined;
+
   let response: Response;
+  let text: string;
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
       method: options.method,
       headers,
-      signal: options.signal,
+      signal: requestController.signal,
       ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
     });
+    text = await response.text();
   } catch (error) {
+    if (timedOut) {
+      throw new ApiClientError(
+        408,
+        "REQUEST_TIMEOUT",
+        "Request timed out. Please try again.",
+      );
+    }
     if (error instanceof DOMException && error.name === "AbortError") {
       throw error;
     }
@@ -85,9 +122,13 @@ async function requestJson<T>(
       "NETWORK_ERROR",
       "Unable to reach the BiteBridge API. Please check that the server is running.",
     );
+  } finally {
+    if (timeoutId !== undefined) {
+      globalThis.clearTimeout(timeoutId);
+    }
+    options.signal?.removeEventListener("abort", onCallerAbort);
   }
 
-  const text = await response.text();
   let parsed: unknown = null;
   if (text) {
     try {
@@ -339,6 +380,7 @@ export const apiClient = {
       token,
       body: payload,
       signal,
+      timeoutMs: AGENT_CHAT_TIMEOUT_MS,
     });
   },
 

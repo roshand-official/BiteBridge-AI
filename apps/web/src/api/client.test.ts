@@ -1,8 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiClientError, apiClient } from "./client.js";
+import {
+  AGENT_CHAT_TIMEOUT_MS,
+  ApiClientError,
+  DEFAULT_REQUEST_TIMEOUT_MS,
+  apiClient,
+} from "./client.js";
 
 describe("apiClient", () => {
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -161,10 +167,72 @@ describe("apiClient", () => {
         name: "AbortError",
       });
       expect(fetchMock).toHaveBeenCalledTimes(1);
-      expect((fetchMock.mock.calls[0]?.[1] as RequestInit).signal).toBe(controller.signal);
+      const passedSignal = (fetchMock.mock.calls[0]?.[1] as RequestInit).signal;
+      expect(passedSignal).toBeInstanceOf(AbortSignal);
+      expect(passedSignal?.aborted).toBe(true);
       expect(window.localStorage.getItem("bitebridge_auth_token")).toBe("jwt-keep-me");
     } finally {
       window.localStorage.removeItem("bitebridge_auth_token");
     }
+  });
+
+  it("times out after default timeout with 408 REQUEST_TIMEOUT without removing stored auth token", async () => {
+    vi.useFakeTimers();
+    window.localStorage.setItem("bitebridge_auth_token", "jwt-keep-timeout");
+    try {
+      const fetchMock = vi.fn().mockImplementation(
+        (_input: RequestInfo | URL, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => {
+              reject(new DOMException("The operation was aborted.", "AbortError"));
+            });
+          }),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+
+      const pending = apiClient.getProfile("jwt-keep-timeout");
+      const expectation = expect(pending).rejects.toMatchObject({
+        name: "ApiClientError",
+        statusCode: 408,
+        code: "REQUEST_TIMEOUT",
+      });
+
+      await vi.advanceTimersByTimeAsync(DEFAULT_REQUEST_TIMEOUT_MS);
+      await expectation;
+      expect(window.localStorage.getItem("bitebridge_auth_token")).toBe("jwt-keep-timeout");
+    } finally {
+      window.localStorage.removeItem("bitebridge_auth_token");
+    }
+  });
+
+  it("allows longer timeout for agentChat before timing out with 408 REQUEST_TIMEOUT", async () => {
+    vi.useFakeTimers();
+    let settled = false;
+
+    const fetchMock = vi.fn().mockImplementation(
+      (_input: RequestInfo | URL, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            reject(new DOMException("The operation was aborted.", "AbortError"));
+          });
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const pending = apiClient.agentChat("jwt-123", { message: "hello" }).catch((err: unknown) => {
+      settled = true;
+      throw err;
+    });
+
+    await vi.advanceTimersByTimeAsync(DEFAULT_REQUEST_TIMEOUT_MS);
+    expect(settled).toBe(false);
+
+    const expectation = expect(pending).rejects.toMatchObject({
+      name: "ApiClientError",
+      statusCode: 408,
+      code: "REQUEST_TIMEOUT",
+    });
+    await vi.advanceTimersByTimeAsync(AGENT_CHAT_TIMEOUT_MS - DEFAULT_REQUEST_TIMEOUT_MS);
+    await expectation;
   });
 });
