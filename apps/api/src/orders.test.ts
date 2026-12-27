@@ -949,4 +949,235 @@ describe("BiteBridge Commerce API — Order Preview, Confirmation & Placement", 
     assert.equal(placeARes.status, 201);
     assert.equal(((await placeARes.json()) as { status: string }).status, "PLACED");
   });
+
+  it("rejects cancellation for non-cancellable statuses (preparing, delivered) without mutating status", async () => {
+    const user = await registerUser({ prefix: "noncancel", diet: "veg", budget: 1000 });
+    assert.equal((await addCartItem(user.token, dishIds.vegJain, 1)).status, 200);
+    const prev = (await (await previewOrder(user.token)).json()) as { confirmationId: string };
+    const placeRes = await placeOrder(user.token, prev.confirmationId);
+    assert.equal(placeRes.status, 201);
+    const order = (await placeRes.json()) as { id: string };
+
+    for (const status of ["preparing", "delivered"] as const) {
+      await prisma.order.update({
+        where: { id: order.id },
+        data: { status },
+      });
+
+      const cancelRes = await fetch(`${baseUrl}/orders/${order.id}/cancel`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${user.token}` },
+      });
+      assert.equal(cancelRes.status, 409);
+      assert.equal(
+        ((await cancelRes.json()) as { error: { code: string } }).error.code,
+        "ORDER_CANNOT_BE_CANCELLED",
+      );
+
+      const persisted = await prisma.order.findUnique({
+        where: { id: order.id },
+        select: { status: true },
+      });
+      assert.equal(persisted?.status, status);
+    }
+  });
+
+  it("handles concurrent cancellation requests atomically with one success and one 409 conflict", async () => {
+    const user = await registerUser({ prefix: "conccancel", diet: "veg", budget: 1000 });
+    assert.equal((await addCartItem(user.token, dishIds.vegJain, 1)).status, 200);
+    const prev = (await (await previewOrder(user.token)).json()) as { confirmationId: string };
+    const placeRes = await placeOrder(user.token, prev.confirmationId);
+    assert.equal(placeRes.status, 201);
+    const order = (await placeRes.json()) as { id: string };
+
+    const [c1, c2] = await Promise.all([
+      fetch(`${baseUrl}/orders/${order.id}/cancel`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${user.token}` },
+      }),
+      fetch(`${baseUrl}/orders/${order.id}/cancel`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${user.token}` },
+      }),
+    ]);
+
+    const sorted = [c1, c2].sort((a, b) => a.status - b.status);
+    assert.equal(sorted[0]!.status, 200);
+    assert.equal(sorted[1]!.status, 409);
+
+    const okBody = (await sorted[0]!.json()) as { status: string };
+    assert.equal(okBody.status, "cancelled");
+
+    const conflictBody = (await sorted[1]!.json()) as { error: { code: string } };
+    assert.ok(
+      ["ORDER_ALREADY_CANCELLED", "ORDER_CANNOT_BE_CANCELLED"].includes(conflictBody.error.code),
+      `Unexpected conflict code: ${conflictBody.error.code}`,
+    );
+
+    const persisted = await prisma.order.findUnique({
+      where: { id: order.id },
+      select: { status: true },
+    });
+    assert.equal(persisted?.status, "cancelled");
+  });
+
+  it("returns 404 ORDER_NOT_FOUND for unknown order UUIDs on GET and POST cancel", async () => {
+    const user = await registerUser({ prefix: "order404", diet: "veg", budget: 1000 });
+    const missingOrderId = randomUUID();
+
+    const getRes = await fetch(`${baseUrl}/orders/${missingOrderId}`, {
+      headers: { Authorization: `Bearer ${user.token}` },
+    });
+    assert.equal(getRes.status, 404);
+    assert.equal(
+      ((await getRes.json()) as { error: { code: string } }).error.code,
+      "ORDER_NOT_FOUND",
+    );
+
+    const cancelRes = await fetch(`${baseUrl}/orders/${missingOrderId}/cancel`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${user.token}` },
+    });
+    assert.equal(cancelRes.status, 404);
+    assert.equal(
+      ((await cancelRes.json()) as { error: { code: string } }).error.code,
+      "ORDER_NOT_FOUND",
+    );
+  });
+
+  it("enforces high-value confirmation edge cases (<= 2000, duplicate confirm, invalid second token, expired, stale cart)", async () => {
+    const user = await registerUser({ prefix: "hvedge", diet: "nonveg", budget: 10000 });
+
+    // 1. <= ₹2,000 preview rejected at /orders/confirm-high-value with 400 HIGH_VALUE_CONFIRMATION_NOT_REQUIRED
+    assert.equal((await addCartItem(user.token, dishIds.vegJain, 1)).status, 200);
+    const lowPrev = (await (await previewOrder(user.token)).json()) as { confirmationId: string };
+    const lowHvRes = await fetch(`${baseUrl}/orders/confirm-high-value`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${user.token}`,
+      },
+      body: JSON.stringify({ confirmationId: lowPrev.confirmationId }),
+    });
+    assert.equal(lowHvRes.status, 400);
+    assert.equal(
+      ((await lowHvRes.json()) as { error: { code: string } }).error.code,
+      "HIGH_VALUE_CONFIRMATION_NOT_REQUIRED",
+    );
+
+    // 2. > ₹2,000 preview: repeat confirm-high-value returns 409 HIGH_VALUE_ALREADY_CONFIRMED
+    assert.equal((await addCartItem(user.token, dishIds.nonveg, 9)).status, 200);
+    const hvPrev1 = (await (await previewOrder(user.token)).json()) as { confirmationId: string };
+
+    const firstConfirm = await fetch(`${baseUrl}/orders/confirm-high-value`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${user.token}`,
+      },
+      body: JSON.stringify({ confirmationId: hvPrev1.confirmationId }),
+    });
+    assert.equal(firstConfirm.status, 200);
+
+    const repeatConfirm = await fetch(`${baseUrl}/orders/confirm-high-value`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${user.token}`,
+      },
+      body: JSON.stringify({ confirmationId: hvPrev1.confirmationId }),
+    });
+    assert.equal(repeatConfirm.status, 409);
+    assert.equal(
+      ((await repeatConfirm.json()) as { error: { code: string } }).error.code,
+      "HIGH_VALUE_ALREADY_CONFIRMED",
+    );
+
+    // 3. Invalid secondConfirmationId at POST /orders returns 403 INVALID_HIGH_VALUE_CONFIRMATION
+    const invalidSecondRes = await placeOrder(user.token, hvPrev1.confirmationId, {
+      secondConfirmationId: "bb_hvconf_forged_invalid_token",
+    });
+    assert.equal(invalidSecondRes.status, 403);
+    assert.equal(
+      ((await invalidSecondRes.json()) as { error: { code: string } }).error.code,
+      "INVALID_HIGH_VALUE_CONFIRMATION",
+    );
+
+    // 4. Mutate cart after preview -> /orders/confirm-high-value returns 409 STALE_CONFIRMATION
+    assert.equal((await addCartItem(user.token, dishIds.nonveg, 1)).status, 200);
+    const hvPrev2 = (await (await previewOrder(user.token)).json()) as { confirmationId: string };
+    assert.equal((await addCartItem(user.token, dishIds.nonveg, 1)).status, 200);
+    const staleHvRes = await fetch(`${baseUrl}/orders/confirm-high-value`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${user.token}`,
+      },
+      body: JSON.stringify({ confirmationId: hvPrev2.confirmationId }),
+    });
+    assert.equal(staleHvRes.status, 409);
+    assert.equal(
+      ((await staleHvRes.json()) as { error: { code: string } }).error.code,
+      "STALE_CONFIRMATION",
+    );
+
+    // 5. Expired preview -> /orders/confirm-high-value returns 410 CONFIRMATION_EXPIRED
+    const hvPrev3 = (await (await previewOrder(user.token)).json()) as { confirmationId: string };
+    await prisma.orderConfirmation.update({
+      where: { token: hashConfirmationToken(hvPrev3.confirmationId) },
+      data: { expiresAt: new Date(Date.now() - 1000) },
+    });
+    const expiredHvRes = await fetch(`${baseUrl}/orders/confirm-high-value`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${user.token}`,
+      },
+      body: JSON.stringify({ confirmationId: hvPrev3.confirmationId }),
+    });
+    assert.equal(expiredHvRes.status, 410);
+    assert.equal(
+      ((await expiredHvRes.json()) as { error: { code: string } }).error.code,
+      "CONFIRMATION_EXPIRED",
+    );
+  });
+
+  it("handles concurrent POST /orders/confirm-high-value requests atomically with one 200 and one 409", async () => {
+    const user = await registerUser({ prefix: "conchv", diet: "nonveg", budget: 10000 });
+    assert.equal((await addCartItem(user.token, dishIds.nonveg, 9)).status, 200);
+
+    const prevRes = await previewOrder(user.token);
+    assert.equal(prevRes.status, 200);
+    const prev = (await prevRes.json()) as { confirmationId: string; subtotal: number };
+    assert.ok(prev.subtotal > 2000);
+
+    const sendHvConfirm = () =>
+      fetch(`${baseUrl}/orders/confirm-high-value`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${user.token}`,
+        },
+        body: JSON.stringify({ confirmationId: prev.confirmationId }),
+      });
+
+    const [r1, r2] = await Promise.all([sendHvConfirm(), sendHvConfirm()]);
+    const sorted = [r1, r2].sort((a, b) => a.status - b.status);
+    assert.equal(sorted[0]!.status, 200);
+    assert.equal(sorted[1]!.status, 409);
+
+    const okBody = (await sorted[0]!.json()) as { secondConfirmationId: string };
+    assert.ok(okBody.secondConfirmationId.startsWith("bb_hvconf_"));
+
+    const conflictBody = (await sorted[1]!.json()) as { error: { code: string } };
+    assert.equal(conflictBody.error.code, "HIGH_VALUE_ALREADY_CONFIRMED");
+
+    const persisted = await prisma.orderConfirmation.findUnique({
+      where: { token: hashConfirmationToken(prev.confirmationId) },
+      select: { secondTokenHash: true, secondConfirmedAt: true },
+    });
+    assert.ok(persisted);
+    assert.equal(persisted.secondTokenHash, hashConfirmationToken(okBody.secondConfirmationId));
+    assert.ok(persisted.secondConfirmedAt !== null);
+  });
 });
