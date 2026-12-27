@@ -13,7 +13,7 @@
       "framework": "express",
       "entrypoint": "src/vercel.ts",
       "installCommand": "pnpm install --frozen-lockfile",
-      "buildCommand": "pnpm --filter @bitebridge/db generate && pnpm --filter @bitebridge/shared build && pnpm --filter @bitebridge/core build && pnpm --filter @bitebridge/db build && pnpm --filter @bitebridge/agent build && pnpm --filter @bitebridge/api build",
+      "buildCommand": "pnpm --filter @bitebridge/shared build && pnpm --filter @bitebridge/db build && pnpm --filter @bitebridge/core build && pnpm --filter @bitebridge/agent build && pnpm --filter @bitebridge/api build",
       "bindings": [
         {
           "type": "service",
@@ -28,7 +28,7 @@
       "framework": "express",
       "entrypoint": "src/vercel.ts",
       "installCommand": "pnpm install --frozen-lockfile",
-      "buildCommand": "pnpm --filter @bitebridge/shared build && pnpm --filter @bitebridge/core build && pnpm --filter @bitebridge/mcp-server build",
+      "buildCommand": "pnpm --filter @bitebridge/shared build && pnpm --filter @bitebridge/db build && pnpm --filter @bitebridge/core build && pnpm --filter @bitebridge/mcp-server build",
       "bindings": [
         {
           "type": "service",
