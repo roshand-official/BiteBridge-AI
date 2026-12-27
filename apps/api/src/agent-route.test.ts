@@ -718,4 +718,85 @@ describe("BiteBridge Commerce API — Authenticated Genie Agent Routes", () => {
       });
     }
   });
+
+  it("isolates POST /agent/reset so User B resetting does not affect User A's active session", async () => {
+    const userA = await registerUser({
+      prefix: "resetIsoA",
+      diet: "veg",
+      city: "Bengaluru",
+      budget: 1000,
+    });
+    const userB = await registerUser({
+      prefix: "resetIsoB",
+      diet: "veg",
+      city: "Bengaluru",
+      budget: 1000,
+    });
+
+    // User A starts a dish conversation
+    const chatA1 = await fetch(`${baseUrl}/agent/chat`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${userA.token}`,
+      },
+      body: JSON.stringify({ message: "get me a dosa in Bengaluru" }),
+    });
+    assert.equal(chatA1.status, 200);
+    assert.equal(((await chatA1.json()) as { requiresConfirmation: boolean }).requiresConfirmation, true);
+
+    // User B creates and resets their own session
+    const chatB1 = await fetch(`${baseUrl}/agent/chat`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${userB.token}`,
+      },
+      body: JSON.stringify({ message: "get me a dosa in Bengaluru" }),
+    });
+    assert.equal(chatB1.status, 200);
+
+    const resetB = await fetch(`${baseUrl}/agent/reset`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${userB.token}` },
+    });
+    assert.equal(resetB.status, 200);
+    assert.equal(((await resetB.json()) as { reset: boolean }).reset, true);
+
+    // User A's conversation context remains intact
+    const chatA2 = await fetch(`${baseUrl}/agent/chat`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${userA.token}`,
+      },
+      body: JSON.stringify({ message: "make it two" }),
+    });
+    assert.equal(chatA2.status, 200);
+    const bodyA2 = (await chatA2.json()) as {
+      askedClarification: boolean;
+      requiresConfirmation: boolean;
+      reply: string;
+    };
+    assert.equal(bodyA2.askedClarification, false);
+    assert.equal(bodyA2.requiresConfirmation, true);
+    assert.ok(bodyA2.reply.includes("2x "));
+
+    // User B cannot read User A's session after reset
+    const chatB2 = await fetch(`${baseUrl}/agent/chat`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${userB.token}`,
+      },
+      body: JSON.stringify({ message: "make it two" }),
+    });
+    assert.equal(chatB2.status, 200);
+    const bodyB2 = (await chatB2.json()) as {
+      askedClarification: boolean;
+      placedOrderId?: string;
+    };
+    assert.equal(bodyB2.askedClarification, true);
+    assert.equal(bodyB2.placedOrderId, undefined);
+  });
 });

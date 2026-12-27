@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, describe, it } from "node:test";
+import jwt from "jsonwebtoken";
 import { createPrismaClient } from "@bitebridge/db";
 import { createApp } from "./app.js";
 import { type ApiEnv } from "./config/env.js";
@@ -186,6 +187,70 @@ describe("BiteBridge Commerce API — Authentication & Profiles", () => {
     assert.equal(expiredRes.status, 401);
     const expiredBody = (await expiredRes.json()) as { error: { code: string } };
     assert.equal(expiredBody.error.code, "TOKEN_EXPIRED");
+
+    // Wrong signing secret
+    const wrongSecretToken = jwt.sign(
+      { email: "wrongsecret@bitebridge.test" },
+      "completely-different-secret-that-is-32-chars",
+      { algorithm: "HS256", subject: randomUUID(), expiresIn: "1h" },
+    );
+    const wrongSecretRes = await fetch(`${baseUrl}/profile`, {
+      headers: { Authorization: `Bearer ${wrongSecretToken}` },
+    });
+    assert.equal(wrongSecretRes.status, 401);
+    assert.equal(
+      ((await wrongSecretRes.json()) as { error: { code: string } }).error.code,
+      "INVALID_TOKEN",
+    );
+
+    // Unsigned alg: none token
+    const algNoneHeader = Buffer.from(JSON.stringify({ alg: "none", typ: "JWT" })).toString(
+      "base64url",
+    );
+    const algNonePayload = Buffer.from(
+      JSON.stringify({
+        sub: randomUUID(),
+        email: "alg.none@bitebridge.test",
+        exp: Math.floor(Date.now() / 1000) + 3600,
+      }),
+    ).toString("base64url");
+    const algNoneRes = await fetch(`${baseUrl}/profile`, {
+      headers: { Authorization: `Bearer ${algNoneHeader}.${algNonePayload}.` },
+    });
+    assert.equal(algNoneRes.status, 401);
+    assert.equal(
+      ((await algNoneRes.json()) as { error: { code: string } }).error.code,
+      "INVALID_TOKEN",
+    );
+
+    // Missing required sub claim
+    const missingSubToken = jwt.sign({ email: "nosub@bitebridge.test" }, env.JWT_SECRET, {
+      algorithm: "HS256",
+      expiresIn: "1h",
+    });
+    const missingSubRes = await fetch(`${baseUrl}/profile`, {
+      headers: { Authorization: `Bearer ${missingSubToken}` },
+    });
+    assert.equal(missingSubRes.status, 401);
+    assert.equal(
+      ((await missingSubRes.json()) as { error: { code: string } }).error.code,
+      "INVALID_TOKEN",
+    );
+
+    // Missing required email claim
+    const missingEmailToken = jwt.sign({}, env.JWT_SECRET, {
+      algorithm: "HS256",
+      subject: randomUUID(),
+      expiresIn: "1h",
+    });
+    const missingEmailRes = await fetch(`${baseUrl}/profile`, {
+      headers: { Authorization: `Bearer ${missingEmailToken}` },
+    });
+    assert.equal(missingEmailRes.status, 401);
+    assert.equal(
+      ((await missingEmailRes.json()) as { error: { code: string } }).error.code,
+      "INVALID_TOKEN",
+    );
   });
 
   it("enforces user isolation and updates only the authenticated user's profile", async () => {
@@ -262,5 +327,61 @@ describe("BiteBridge Commerce API — Authentication & Profiles", () => {
     assert.equal(fetchedB.profile.city, "Chennai");
     assert.equal(fetchedB.profile.diet, "nonveg");
     assert.deepEqual(fetchedB.profile.allergens, ["shellfish"]);
+  });
+
+  it("rejects updating profile email to another user's existing email with 409 EMAIL_ALREADY_EXISTS", async () => {
+    const emailA = uniqueEmail("dupEmailA");
+    const emailB = uniqueEmail("dupEmailB");
+
+    const regA = await fetch(`${baseUrl}/auth/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "Dup A",
+        email: emailA,
+        password: "PasswordA123!",
+        city: "Bengaluru",
+        diet: "veg",
+      }),
+    });
+    assert.equal(regA.status, 201);
+    const bodyA = (await regA.json()) as { token: string };
+
+    const regB = await fetch(`${baseUrl}/auth/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "Dup B",
+        email: emailB,
+        password: "PasswordB123!",
+        city: "Mumbai",
+        diet: "nonveg",
+      }),
+    });
+    assert.equal(regB.status, 201);
+    const bodyB = (await regB.json()) as { token: string };
+
+    const conflictRes = await fetch(`${baseUrl}/profile`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${bodyA.token}`,
+      },
+      body: JSON.stringify({ email: emailB }),
+    });
+    assert.equal(conflictRes.status, 409);
+    assert.equal(
+      ((await conflictRes.json()) as { error: { code: string } }).error.code,
+      "EMAIL_ALREADY_EXISTS",
+    );
+
+    const profA = (await (
+      await fetch(`${baseUrl}/profile`, { headers: { Authorization: `Bearer ${bodyA.token}` } })
+    ).json()) as { user: { email: string } };
+    const profB = (await (
+      await fetch(`${baseUrl}/profile`, { headers: { Authorization: `Bearer ${bodyB.token}` } })
+    ).json()) as { user: { email: string } };
+    assert.equal(profA.user.email, emailA.toLowerCase());
+    assert.equal(profB.user.email, emailB.toLowerCase());
   });
 });

@@ -835,4 +835,41 @@ describe("BiteBridge Official MCP Server (Streamable HTTP)", () => {
       await client.close();
     }
   });
+
+  it("isolates preview_order so User B receives CART_EMPTY while User A's cart remains intact", async () => {
+    const userA = await registerUser({ prefix: "prevIsoA", diet: "veg", budget: 1000 });
+    const userB = await registerUser({ prefix: "prevIsoB", diet: "veg", budget: 1000 });
+
+    const connA = await createConnectedMcpClient(userA.token);
+    const connB = await createConnectedMcpClient(userB.token);
+
+    try {
+      const addA = await connA.client.callTool({
+        name: "add_to_cart",
+        arguments: { dishId: safeVegJainDish.id, quantity: 1 },
+      });
+      assert.equal(Boolean(addA.isError), false);
+
+      const previewB = await connB.client.callTool({
+        name: "preview_order",
+        arguments: {},
+      });
+      assert.equal(previewB.isError, true);
+      assert.equal(
+        (parseToolJson(previewB) as { error: { code: string } }).error.code,
+        "CART_EMPTY",
+      );
+
+      const cartA = parseToolJson(
+        await connA.client.callTool({ name: "view_cart", arguments: {} }),
+      ) as { totalItems: number; items: Array<{ dishId: string }> };
+      assert.equal(cartA.totalItems, 1);
+      assert.equal(cartA.items[0]!.dishId, safeVegJainDish.id);
+    } finally {
+      await connA.transport.close();
+      await connA.client.close();
+      await connB.transport.close();
+      await connB.client.close();
+    }
+  });
 });

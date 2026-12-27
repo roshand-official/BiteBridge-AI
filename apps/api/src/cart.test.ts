@@ -654,4 +654,62 @@ describe("BiteBridge Commerce API — Cart Management", () => {
     assert.equal(addC.status, 200);
     assert.equal(addD.status, 200);
   });
+
+  it("enforces cross-user isolation on cart item PATCH and DELETE without mutating User A's cart", async () => {
+    const userA = await registerUser({ prefix: "cartIdorA", diet: "veg" });
+    const userB = await registerUser({ prefix: "cartIdorB", diet: "veg" });
+
+    const addA = await fetch(`${baseUrl}/cart/items`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${userA.token}`,
+      },
+      body: JSON.stringify({ dishId: dishIds.aVegJain, quantity: 2 }),
+    });
+    assert.equal(addA.status, 200);
+
+    const patchB = await fetch(`${baseUrl}/cart/items/${dishIds.aVegJain}`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${userB.token}`,
+      },
+      body: JSON.stringify({ quantity: 5 }),
+    });
+    assert.equal(patchB.status, 404);
+    assert.equal(
+      ((await patchB.json()) as { error: { code: string } }).error.code,
+      "CART_ITEM_NOT_FOUND",
+    );
+
+    const deleteB = await fetch(`${baseUrl}/cart/items/${dishIds.aVegJain}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${userB.token}` },
+    });
+    assert.equal(deleteB.status, 404);
+    assert.equal(
+      ((await deleteB.json()) as { error: { code: string } }).error.code,
+      "CART_ITEM_NOT_FOUND",
+    );
+
+    const getA = await fetch(`${baseUrl}/cart`, {
+      headers: { Authorization: `Bearer ${userA.token}` },
+    });
+    assert.equal(getA.status, 200);
+    const cartA = (await getA.json()) as {
+      version: number;
+      items: Array<{ dishId: string; quantity: number }>;
+    };
+    assert.equal(cartA.version, 1);
+    assert.equal(cartA.items.length, 1);
+    assert.equal(cartA.items[0]!.dishId, dishIds.aVegJain);
+    assert.equal(cartA.items[0]!.quantity, 2);
+
+    const getB = await fetch(`${baseUrl}/cart`, {
+      headers: { Authorization: `Bearer ${userB.token}` },
+    });
+    assert.equal(getB.status, 200);
+    assert.equal(((await getB.json()) as { items: unknown[] }).items.length, 0);
+  });
 });

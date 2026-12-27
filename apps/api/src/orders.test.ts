@@ -891,4 +891,62 @@ describe("BiteBridge Commerce API — Order Preview, Confirmation & Placement", 
     assert.equal(page2.orders[0]!.id, o1.id);
     assert.notEqual(page2.orders[0]!.id, ob.id);
   });
+
+  it("rejects cross-user high-value confirmation at POST /orders/confirm-high-value without consuming User A's preview", async () => {
+    const userA = await registerUser({ prefix: "hvIdorA", diet: "nonveg", budget: 10000 });
+    const userB = await registerUser({ prefix: "hvIdorB", diet: "nonveg", budget: 10000 });
+
+    assert.equal((await addCartItem(userA.token, dishIds.nonveg, 9)).status, 200);
+    const previewRes = await previewOrder(userA.token);
+    assert.equal(previewRes.status, 200);
+    const preview = (await previewRes.json()) as {
+      confirmationId: string;
+      subtotal: number;
+      requiresSecondConfirmation: boolean;
+    };
+    assert.ok(preview.subtotal > 2000);
+    assert.equal(preview.requiresSecondConfirmation, true);
+
+    // User B attempts to confirm User A's high-value confirmationId
+    const crossConfirm = await fetch(`${baseUrl}/orders/confirm-high-value`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${userB.token}`,
+      },
+      body: JSON.stringify({ confirmationId: preview.confirmationId }),
+    });
+    assert.equal(crossConfirm.status, 403);
+    assert.equal(
+      ((await crossConfirm.json()) as { error: { code: string } }).error.code,
+      "CONFIRMATION_FORBIDDEN",
+    );
+
+    // Verify User B created no orders
+    const ordersBRes = await fetch(`${baseUrl}/orders`, {
+      headers: { Authorization: `Bearer ${userB.token}` },
+    });
+    assert.equal(ordersBRes.status, 200);
+    assert.equal(((await ordersBRes.json()) as { orders: unknown[] }).orders.length, 0);
+
+    // Verify User A's preview remains valid and usable
+    const confirmARes = await fetch(`${baseUrl}/orders/confirm-high-value`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${userA.token}`,
+      },
+      body: JSON.stringify({ confirmationId: preview.confirmationId }),
+    });
+    assert.equal(confirmARes.status, 200);
+    const { secondConfirmationId } = (await confirmARes.json()) as {
+      secondConfirmationId: string;
+    };
+
+    const placeARes = await placeOrder(userA.token, preview.confirmationId, {
+      secondConfirmationId,
+    });
+    assert.equal(placeARes.status, 201);
+    assert.equal(((await placeARes.json()) as { status: string }).status, "PLACED");
+  });
 });
