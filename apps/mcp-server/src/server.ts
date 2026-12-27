@@ -7,7 +7,11 @@ import {
   CommerceApiError,
   type AuthenticatedUserContext,
 } from "./api-client.js";
-import type { McpEnv } from "./config/env.js";
+import {
+  normalizeRequestOrigin,
+  parseAllowedCorsOrigins,
+  type McpEnv,
+} from "./config/env.js";
 import { registerBiteBridgeTools } from "./tools.js";
 
 export function createMcpServerInstance(
@@ -35,14 +39,48 @@ function extractBearerToken(req: Request): string | null {
 export function createMcpHttpApp(env: McpEnv): Express {
   const app = express();
   const apiClient = new CommerceApiClient(env.API_BASE_URL);
+  const corsPolicy = parseAllowedCorsOrigins(env.CORS_ORIGIN, env.NODE_ENV);
 
   app.use((req, res, next) => {
-    res.setHeader("Access-Control-Allow-Origin", env.CORS_ORIGIN);
+    const origin = req.headers.origin;
+    if (!corsPolicy.allowWildcard) {
+      res.setHeader("Vary", "Origin");
+    }
+
+    if (!origin) {
+      if (req.method === "OPTIONS") {
+        res.status(204).end();
+        return;
+      }
+      next();
+      return;
+    }
+
+    const normalizedOrigin = corsPolicy.allowWildcard ? null : normalizeRequestOrigin(origin);
+    const isAllowed =
+      corsPolicy.allowWildcard ||
+      (normalizedOrigin !== null && corsPolicy.origins.has(normalizedOrigin));
+    if (!isAllowed) {
+      res.status(403).json({
+        error: {
+          code: "CORS_ORIGIN_FORBIDDEN",
+          message: "Origin not allowed",
+        },
+      });
+      return;
+    }
+
+    res.setHeader(
+      "Access-Control-Allow-Origin",
+      corsPolicy.allowWildcard ? "*" : normalizedOrigin!,
+    );
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
     res.setHeader(
       "Access-Control-Allow-Headers",
-      "Content-Type, Authorization, mcp-session-id, Accept",
+      "Content-Type, Authorization, mcp-session-id, MCP-Protocol-Version, Accept",
     );
+    res.setHeader("Access-Control-Expose-Headers", "mcp-session-id, MCP-Protocol-Version");
+
     if (req.method === "OPTIONS") {
       res.status(204).end();
       return;
