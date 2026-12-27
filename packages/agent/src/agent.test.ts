@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -107,14 +108,69 @@ describe("BiteBridge Genie Agent (Unit)", () => {
   });
 });
 
+function normalizeLocalHost(hostname: string): string {
+  const lower = hostname.toLowerCase();
+  return lower === "127.0.0.1" || lower === "::1" || lower === "[::1]" ? "localhost" : lower;
+}
+
+function requireIsolatedTestDatabaseUrl(): string {
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("Refusing to run Agent integration tests when NODE_ENV=production.");
+  }
+
+  const rootEnvPath = path.resolve(repoRoot, ".env");
+  if (existsSync(rootEnvPath)) {
+    process.loadEnvFile(rootEnvPath);
+  }
+
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("Refusing to run Agent integration tests when NODE_ENV=production.");
+  }
+
+  const testUrl = process.env.TEST_DATABASE_URL?.trim();
+  if (!testUrl) {
+    throw new Error(
+      "TEST_DATABASE_URL is required to run Agent integration tests. Refusing to fall back to DATABASE_URL.",
+    );
+  }
+
+  const parsedTest = new URL(testUrl);
+  const testDb = parsedTest.pathname.replace(/^\/+/, "");
+  if (!testDb || testDb.includes("/") || !/^[a-zA-Z0-9_-]+_test$/.test(testDb)) {
+    throw new Error(`TEST_DATABASE_URL must target a valid single '*_test' database (received '${testDb}').`);
+  }
+
+  const devUrl = process.env.DATABASE_URL?.trim();
+  if (devUrl) {
+    const parsedDev = new URL(devUrl);
+    const devDb = parsedDev.pathname.replace(/^\/+/, "");
+    if (
+      normalizeLocalHost(parsedDev.hostname) === normalizeLocalHost(parsedTest.hostname) &&
+      (parsedDev.port || "5432") === (parsedTest.port || "5432") &&
+      devDb === testDb
+    ) {
+      throw new Error(`Refusing to run Agent integration tests against development database '${testDb}'.`);
+    }
+  }
+
+  return testUrl;
+}
+
 describe("BiteBridge Genie Agent (Real MCP + API Integration)", () => {
   let apiProc: ChildProcess;
   let mcpProc: ChildProcess;
 
   before(async () => {
+    const testDatabaseUrl = requireIsolatedTestDatabaseUrl();
+
     apiProc = spawn(process.execPath, [apiEntryPath], {
       cwd: path.resolve(repoRoot, "apps/api"),
-      env: { ...process.env, NODE_ENV: "test", API_PORT: String(API_PORT) },
+      env: {
+        ...process.env,
+        NODE_ENV: "test",
+        API_PORT: String(API_PORT),
+        DATABASE_URL: testDatabaseUrl,
+      },
       stdio: "pipe",
     });
     await waitForHealth(`${apiBaseUrl}/health`);

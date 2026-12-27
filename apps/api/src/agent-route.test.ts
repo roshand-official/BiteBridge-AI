@@ -9,13 +9,14 @@ import { fileURLToPath } from "node:url";
 import { GenieAgent } from "@bitebridge/agent";
 import { createPrismaClient } from "@bitebridge/db";
 import { createApp } from "./app.js";
-import { loadEnv, type ApiEnv } from "./config/env.js";
+import { type ApiEnv } from "./config/env.js";
+import { resolveTestEnv } from "./test-helpers/test-env.js";
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(currentDir, "../../..");
 const mcpEntryPath = path.resolve(repoRoot, "apps/mcp-server/dist/index.js");
 
-const baseEnv = loadEnv();
+const baseEnv = resolveTestEnv();
 const MCP_PORT = 4699;
 const mcpUrl = `http://127.0.0.1:${MCP_PORT}/mcp`;
 const mcpHealthUrl = `http://127.0.0.1:${MCP_PORT}/health`;

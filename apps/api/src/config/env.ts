@@ -49,6 +49,10 @@ const EnvSchema = z.object({
   TRUST_PROXY: TrustProxySchema,
   RATE_LIMIT_ENABLED: OptionalBooleanSchema,
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
+  TEST_DATABASE_URL: z.preprocess(
+    (val) => (typeof val === "string" && val.trim() === "" ? undefined : val),
+    z.string().min(1).optional(),
+  ),
   JWT_SECRET: z.string().min(32, "JWT_SECRET must be at least 32 characters"),
   JWT_EXPIRES_IN: z.string().min(1).default("1h"),
   ORDER_CONFIRMATION_TTL_SECONDS: z.coerce.number().int().positive().default(600),

@@ -15,6 +15,8 @@
     "generate": "prisma generate",
     "build": "prisma generate && tsc",
     "typecheck": "tsc --noEmit",
+    "migrate:status": "node --env-file=../../.env ./node_modules/prisma/build/index.js migrate status",
+    "migrate:deploy": "node --env-file=../../.env ./node_modules/prisma/build/index.js migrate deploy",
     "import:dataset": "node --env-file=../../.env dist/import-dataset.js",
     "test": "node --env-file=../../.env --test dist/verify-dataset.js"
   },

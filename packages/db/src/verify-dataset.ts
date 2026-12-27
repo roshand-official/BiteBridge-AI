@@ -6,8 +6,10 @@ import { DishSchema, RestaurantSchema } from "@bitebridge/shared";
 import { z } from "zod";
 import { importDataset, resolveDefaultDatasetDir } from "./import-dataset.js";
 import { createPrismaClient } from "./index.js";
+import { resolveDbTestUrl } from "./test-env.js";
 
-const prisma = createPrismaClient();
+const testDatabaseUrl = resolveDbTestUrl();
+const prisma = createPrismaClient({ databaseUrl: testDatabaseUrl });
 const datasetDir = resolveDefaultDatasetDir();
 
 after(async () => {

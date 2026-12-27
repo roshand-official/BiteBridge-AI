@@ -59,7 +59,8 @@ The monorepo is organized as a `pnpm` workspace:
 3. **Generate Prisma client, apply migrations, and build workspace:**
    ```powershell
    pnpm db:generate
-   pnpm --filter @bitebridge/db exec prisma migrate deploy
+   pnpm --filter @bitebridge/db migrate:deploy
+   pnpm --filter @bitebridge/db migrate:status
    pnpm build
    ```
 
@@ -83,6 +84,8 @@ pnpm build
 pnpm typecheck
 
 # Package test suites (API, MCP, Agent, Eval, and DB require PostgreSQL running)
+# Note: API integration tests require TEST_DATABASE_URL pointing to a separate *_test database
+# (e.g. created via `CREATE DATABASE bitebridge_test;`, migrated, and seeded with `import:dataset`).
 pnpm --filter @bitebridge/db test
 pnpm --filter @bitebridge/api test
 pnpm --filter @bitebridge/mcp-server test

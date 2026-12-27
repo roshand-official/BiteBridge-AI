@@ -4,9 +4,10 @@ import type { AddressInfo } from "node:net";
 import { after, before, describe, it } from "node:test";
 import { createPrismaClient } from "@bitebridge/db";
 import { createApp } from "./app.js";
-import { loadEnv, type ApiEnv } from "./config/env.js";
+import { type ApiEnv } from "./config/env.js";
+import { resolveTestEnv } from "./test-helpers/test-env.js";
 
-const env: ApiEnv = loadEnv();
+const env: ApiEnv = resolveTestEnv();
 const prisma = createPrismaClient({ databaseUrl: env.DATABASE_URL });
 const app = createApp(env, prisma);
 

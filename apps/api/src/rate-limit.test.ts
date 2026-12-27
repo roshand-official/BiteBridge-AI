@@ -7,10 +7,11 @@ import { createPrismaClient } from "@bitebridge/db";
 import { createApp } from "./app.js";
 import { loadEnv, type ApiEnv } from "./config/env.js";
 import type { RateLimitConfigOverrides } from "./middleware/rate-limit.js";
+import { resolveTestEnv } from "./test-helpers/test-env.js";
 import { signAuthToken } from "./utils/jwt.js";
 import { hashPassword } from "./utils/password.js";
 
-const env: ApiEnv = loadEnv();
+const env: ApiEnv = resolveTestEnv();
 const prisma = createPrismaClient({ databaseUrl: env.DATABASE_URL });
 const createdUserIds: string[] = [];
 
