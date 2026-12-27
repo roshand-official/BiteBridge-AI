@@ -1,9 +1,16 @@
 import type {
+  AddCartItemRequest,
   ApiErrorResponse,
   AuthResponse,
+  CartResponse,
   LoginRequest,
   PublicUser,
   RegisterRequest,
+  RestaurantMenuQuery,
+  RestaurantMenuResponse,
+  RestaurantSearchQuery,
+  RestaurantSearchResponse,
+  UpdateCartItemRequest,
   UpdateProfileRequest,
   UserProfileResponse,
 } from "@bitebridge/shared";
@@ -134,6 +141,103 @@ export const apiClient = {
       method: "PATCH",
       token,
       body: payload,
+      signal,
+    });
+  },
+
+  searchRestaurants(
+    token: string,
+    query: Partial<RestaurantSearchQuery>,
+    signal?: AbortSignal,
+  ): Promise<RestaurantSearchResponse> {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) {
+      if (value !== undefined && value !== "") {
+        params.set(key, String(value));
+      }
+    }
+    const qs = params.toString();
+    return requestJson<RestaurantSearchResponse>(`/restaurants${qs ? `?${qs}` : ""}`, {
+      method: "GET",
+      token,
+      signal,
+    });
+  },
+
+  getRestaurantMenu(
+    token: string,
+    restaurantId: string,
+    query: Partial<RestaurantMenuQuery>,
+    signal?: AbortSignal,
+  ): Promise<RestaurantMenuResponse> {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) {
+      if (value !== undefined && value !== "") {
+        params.set(key, String(value));
+      }
+    }
+    const qs = params.toString();
+    return requestJson<RestaurantMenuResponse>(
+      `/restaurants/${encodeURIComponent(restaurantId)}/menu${qs ? `?${qs}` : ""}`,
+      {
+        method: "GET",
+        token,
+        signal,
+      },
+    );
+  },
+
+  getCart(token: string, signal?: AbortSignal): Promise<CartResponse> {
+    return requestJson<CartResponse>("/cart", {
+      method: "GET",
+      token,
+      signal,
+    });
+  },
+
+  addCartItem(
+    token: string,
+    payload: AddCartItemRequest,
+    signal?: AbortSignal,
+  ): Promise<CartResponse> {
+    return requestJson<CartResponse>("/cart/items", {
+      method: "POST",
+      token,
+      body: payload,
+      signal,
+    });
+  },
+
+  updateCartItem(
+    token: string,
+    dishId: string,
+    payload: UpdateCartItemRequest,
+    signal?: AbortSignal,
+  ): Promise<CartResponse> {
+    return requestJson<CartResponse>(`/cart/items/${encodeURIComponent(dishId)}`, {
+      method: "PATCH",
+      token,
+      body: payload,
+      signal,
+    });
+  },
+
+  removeCartItem(
+    token: string,
+    dishId: string,
+    signal?: AbortSignal,
+  ): Promise<CartResponse> {
+    return requestJson<CartResponse>(`/cart/items/${encodeURIComponent(dishId)}`, {
+      method: "DELETE",
+      token,
+      signal,
+    });
+  },
+
+  clearCart(token: string, signal?: AbortSignal): Promise<CartResponse> {
+    return requestJson<CartResponse>("/cart", {
+      method: "DELETE",
+      token,
       signal,
     });
   },

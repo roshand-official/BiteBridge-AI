@@ -1,14 +1,19 @@
 import React from "react";
 import { useAuth } from "../context/AuthContext.js";
 
-export type ActiveTab = "workspace" | "profile";
+export type ActiveTab = "browse" | "workspace" | "profile";
 
 interface HeaderProps {
   activeTab: ActiveTab;
+  cartItemCount: number;
   onSelectTab: (tab: ActiveTab) => void;
 }
 
-export function Header({ activeTab, onSelectTab }: HeaderProps): React.JSX.Element {
+export function Header({
+  activeTab,
+  cartItemCount,
+  onSelectTab,
+}: HeaderProps): React.JSX.Element {
   const { isAuthenticated, user, profile, logout } = useAuth();
 
   return (
@@ -30,6 +35,13 @@ export function Header({ activeTab, onSelectTab }: HeaderProps): React.JSX.Eleme
             </div>
 
             <div className="nav-actions">
+              <button
+                type="button"
+                className={`btn-nav ${activeTab === "browse" ? "active" : ""}`}
+                onClick={() => onSelectTab("browse")}
+              >
+                Browse &amp; Cart{cartItemCount > 0 ? ` (${cartItemCount})` : ""}
+              </button>
               <button
                 type="button"
                 className={`btn-nav ${activeTab === "workspace" ? "active" : ""}`}
