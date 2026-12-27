@@ -16,8 +16,8 @@ This document explains how to run the `@bitebridge/eval` evaluation suite agains
 ## Running the Automated Evaluation Tests
 
 The `@bitebridge/eval` test suite (`packages/eval/src/eval.test.ts`) includes:
-- Unit tests for report aggregation, unavailable NL-agent/cost reporting, and failure isolation.
-- An end-to-end integration test that starts the real Commerce API and MCP Server against PostgreSQL, executes all **28 scenarios** (24 direct MCP workflow scenarios + 4 NL-agent-pending scenarios), and writes the generated sample reports to:
+- Unit tests for report aggregation, unavailable provider-cost reporting, and failure isolation.
+- An end-to-end integration test that starts the real Commerce API and MCP Server against PostgreSQL, executes **28 scenarios** (24 direct MCP workflow scenarios + 4 natural-language Genie agent scenarios using `@bitebridge/agent`), and writes the generated sample reports to:
   - `docs/EVAL_REPORT.json`
   - `docs/EVAL_REPORT.md`
 
@@ -37,14 +37,20 @@ pnpm --filter @bitebridge/eval eval
 Optional environment variables:
 - `API_BASE_URL` (default: `http://127.0.0.1:4000`)
 - `MCP_URL` (default: `http://127.0.0.1:4100/mcp`)
+- `EVAL_API_SECRET` (sent as `x-eval-secret` when provisioning evaluator tokens if configured)
 - `EVAL_JSON_OUT` (default: `docs/EVAL_REPORT.json`)
 - `EVAL_MD_OUT` (default: `docs/EVAL_REPORT.md`)
 
-## Honest Reporting of Natural-Language Agent Metrics
+## Evaluator Endpoint Security (`POST /api/eval/token`)
 
-- BiteBridge AI does not yet include a natural-language Genie LLM agent.
-- Therefore, **direct MCP workflow scenarios** (`mcp_workflow`) are executed and scored against the real MCP server and database, while **natural-language-only scenarios** (`nl_agent_required`: ambiguous queries, missing context, >₹2,000 confirmation policy, zero-match alternative suggestions) are marked `skipped_no_agent`.
-- `nlAgentSuccessRate` and `providerCostUsd` are reported as `null` (`unavailable`) rather than fabricated.
+- **Development / Test without `EVAL_API_SECRET`:** Issues isolated evaluator user tokens directly for local evaluation runs.
+- **Configured `EVAL_API_SECRET` (min 16 characters, any environment):** Requires a matching `x-eval-secret` header (validated via SHA-256 + constant-time `timingSafeEqual`); missing or invalid headers are rejected with `401` / `403` without creating database records.
+- **Production without `EVAL_API_SECRET`:** Endpoint is disabled and returns `403 EVAL_DISABLED`.
+
+## Honest Reporting of Natural-Language Agent & Cost Metrics
+
+- `@bitebridge/agent` (`GenieAgent`) executes the 4 natural-language evaluation scenarios (`EVAL-25` through `EVAL-28`) against the real MCP server and Commerce API.
+- When `GEMINI_API_KEY` is configured, `GenieAgent` uses `GeminiModelProvider` and records actual token usage; when `GEMINI_API_KEY` is unset or unavailable, `GenieAgent` falls back to `deterministic_local_planner` and `providerCostUsd` is reported as `null` (`unavailable`) rather than fabricated.
 
 ## Distance-Based Delivery ETA Model
 

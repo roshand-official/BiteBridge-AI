@@ -1,0 +1,136 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiClientError, apiClient } from "./client.js";
+
+describe("apiClient", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("attaches Bearer token on authenticated requests and omits it on login", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            token: "jwt-123",
+            expiresIn: "1h",
+            user: {
+              id: "11111111-1111-1111-1111-111111111111",
+              name: "Asha",
+              email: "asha@example.com",
+              createdAt: "2026-12-27T00:00:00.000Z",
+            },
+            profile: {
+              id: "22222222-2222-2222-2222-222222222222",
+              userId: "11111111-1111-1111-1111-111111111111",
+              city: "Bengaluru",
+              address: null,
+              diet: "veg",
+              allergens: [],
+              budget: 500,
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            user: {
+              id: "11111111-1111-1111-1111-111111111111",
+              name: "Asha",
+              email: "asha@example.com",
+              createdAt: "2026-12-27T00:00:00.000Z",
+            },
+            profile: {
+              id: "22222222-2222-2222-2222-222222222222",
+              userId: "11111111-1111-1111-1111-111111111111",
+              city: "Bengaluru",
+              address: null,
+              diet: "veg",
+              allergens: [],
+              budget: 500,
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const loginRes = await apiClient.login({
+      email: "asha@example.com",
+      password: "Password123!",
+    });
+    expect(loginRes.token).toBe("jwt-123");
+
+    const loginInit = fetchMock.mock.calls[0]?.[1] as RequestInit;
+    const loginHeaders = loginInit.headers as Record<string, string>;
+    expect(loginHeaders.Authorization).toBeUndefined();
+
+    const profileRes = await apiClient.getProfile("jwt-123");
+    expect(profileRes.user.email).toBe("asha@example.com");
+
+    const profileInit = fetchMock.mock.calls[1]?.[1] as RequestInit;
+    const profileHeaders = profileInit.headers as Record<string, string>;
+    expect(profileHeaders.Authorization).toBe("Bearer jwt-123");
+  });
+
+  it("parses standardized API error responses into ApiClientError", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          error: {
+            code: "INVALID_CREDENTIALS",
+            message: "Invalid email or password",
+          },
+        }),
+        { status: 401, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      apiClient.login({ email: "asha@example.com", password: "wrong" }),
+    ).rejects.toMatchObject({
+      name: "ApiClientError",
+      statusCode: 401,
+      code: "INVALID_CREDENTIALS",
+      message: "Invalid email or password",
+    });
+  });
+
+  it("handles non-JSON HTTP error responses with fallback error codes", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(new Response("Bad Gateway", { status: 502 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(apiClient.getCart("jwt-123")).rejects.toMatchObject({
+      name: "ApiClientError",
+      statusCode: 502,
+      code: "API_ERROR",
+    });
+  });
+
+  it("throws ApiClientError(0, NETWORK_ERROR) on network failure and rethrows AbortError", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockRejectedValueOnce(new DOMException("Aborted", "AbortError"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      await apiClient.getProfile("jwt-123");
+      expect.unreachable("Expected NETWORK_ERROR");
+    } catch (error) {
+      expect(error).toBeInstanceOf(ApiClientError);
+      expect((error as ApiClientError).statusCode).toBe(0);
+      expect((error as ApiClientError).code).toBe("NETWORK_ERROR");
+    }
+
+    await expect(apiClient.getProfile("jwt-123")).rejects.toMatchObject({
+      name: "AbortError",
+    });
+  });
+});
