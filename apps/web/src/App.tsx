@@ -7,6 +7,7 @@ import type {
 import { ApiClientError, apiClient } from "./api/client.js";
 import { AuthPage } from "./components/AuthPage.js";
 import { CartSidebar } from "./components/CartSidebar.js";
+import { GenieWorkspace } from "./components/GenieWorkspace.js";
 import { Header, type ActiveTab } from "./components/Header.js";
 import { OrderCheckoutPanel } from "./components/OrderCheckoutPanel.js";
 import { OrderSuccessCard } from "./components/OrderSuccessCard.js";
@@ -189,44 +190,14 @@ function AppShell(): React.JSX.Element {
             onBrowseRestaurants={() => setActiveTab("browse")}
           />
         ) : activeTab === "workspace" ? (
-          <div className="workspace-stack">
-            <section className="card hero-card">
-              <span className="eyebrow">Authenticated Session Ready</span>
-              <h1>Welcome, {user.name}</h1>
-              <p className="muted-text">
-                Active guardrails: <strong>{profile.city}</strong> &middot;{" "}
-                <strong>{profile.diet}</strong>
-                {profile.allergens.length > 0
-                  ? ` · Excluding ${profile.allergens.join(", ")}`
-                  : " · No allergen exclusions"}
-                {profile.budget !== null ? ` · Budget ≤ ₹${profile.budget}` : ""}
-              </p>
-            </section>
-
-            <section className="card workspace-placeholder" aria-label="Genie Workspace">
-              <h2>Genie Workspace</h2>
-              <p className="muted-text">
-                Conversational Genie ordering (<code>POST /agent/chat</code>) and order preview /
-                confirmation / tracking will be connected here in the next task.
-              </p>
-              <div className="placeholder-actions">
-                <button
-                  type="button"
-                  className="btn-primary"
-                  onClick={() => setActiveTab("browse")}
-                >
-                  Browse Restaurants &amp; Cart
-                </button>
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  onClick={() => setActiveTab("profile")}
-                >
-                  Review Profile &amp; Preferences
-                </button>
-              </div>
-            </section>
-          </div>
+          <GenieWorkspace
+            onSyncCart={loadCart}
+            onTrackOrder={(orderId) => {
+              setSelectedOrderId(orderId);
+              setActiveTab("orders");
+            }}
+            onOpenProfile={() => setActiveTab("profile")}
+          />
         ) : placedOrder ? (
           <OrderSuccessCard
             order={placedOrder}

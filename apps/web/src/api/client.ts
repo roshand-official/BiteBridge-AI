@@ -1,5 +1,8 @@
 import type {
   AddCartItemRequest,
+  AgentChatRequest,
+  AgentChatResponse,
+  AgentResetResponse,
   ApiErrorResponse,
   AuthResponse,
   CartResponse,
@@ -320,6 +323,27 @@ export const apiClient = {
     signal?: AbortSignal,
   ): Promise<OrderResponse> {
     return requestJson<OrderResponse>(`/orders/${encodeURIComponent(orderId)}/cancel`, {
+      method: "POST",
+      token,
+      signal,
+    });
+  },
+
+  agentChat(
+    token: string,
+    payload: AgentChatRequest,
+    signal?: AbortSignal,
+  ): Promise<AgentChatResponse> {
+    return requestJson<AgentChatResponse>("/agent/chat", {
+      method: "POST",
+      token,
+      body: payload,
+      signal,
+    });
+  },
+
+  agentReset(token: string, signal?: AbortSignal): Promise<AgentResetResponse> {
+    return requestJson<AgentResetResponse>("/agent/reset", {
       method: "POST",
       token,
       signal,
