@@ -2,8 +2,10 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { CartResponse, OrderPreviewResponse, OrderResponse } from "@bitebridge/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { apiClient } from "../api/client.js";
+import { ApiClientError, apiClient } from "../api/client.js";
 import { OrderCheckoutPanel } from "./OrderCheckoutPanel.js";
+
+const logoutMock = vi.fn();
 
 vi.mock("../context/AuthContext.js", () => ({
   useAuth: () => ({
@@ -17,6 +19,7 @@ vi.mock("../context/AuthContext.js", () => ({
       allergens: [],
       budget: 5000,
     },
+    logout: logoutMock,
   }),
 }));
 
@@ -97,6 +100,7 @@ function makePlacedOrder(totalAmount = 300): OrderResponse {
 
 describe("OrderCheckoutPanel", () => {
   afterEach(() => {
+    logoutMock.mockReset();
     vi.restoreAllMocks();
   });
 
@@ -259,6 +263,51 @@ describe("OrderCheckoutPanel", () => {
     resolvePlace(makePlacedOrder(300));
     await waitFor(() => {
       expect(placeSpy).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("calls logout when confirmHighValueOrder or placeOrder returns 401", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(apiClient, "confirmHighValueOrder").mockRejectedValueOnce(
+      new ApiClientError(401, "TOKEN_EXPIRED", "Session expired"),
+    );
+    vi.spyOn(apiClient, "placeOrder").mockRejectedValueOnce(
+      new ApiClientError(401, "TOKEN_EXPIRED", "Session expired"),
+    );
+
+    const { rerender } = render(
+      <OrderCheckoutPanel
+        preview={makePreview({ subtotal: 2500, requiresSecondConfirmation: true })}
+        cart={makeCart(2)}
+        onRefreshPreview={vi.fn()}
+        onOrderPlaced={vi.fn()}
+        onBackToBrowse={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "Confirm High-Value Order (Step 1 of 2)" }));
+
+    await waitFor(() => {
+      expect(logoutMock).toHaveBeenCalledTimes(1);
+    });
+
+    logoutMock.mockReset();
+
+    rerender(
+      <OrderCheckoutPanel
+        preview={makePreview({ subtotal: 300, requiresSecondConfirmation: false })}
+        cart={makeCart(2)}
+        onRefreshPreview={vi.fn()}
+        onOrderPlaced={vi.fn()}
+        onBackToBrowse={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Confirm & Place Order" }));
+
+    await waitFor(() => {
+      expect(logoutMock).toHaveBeenCalledTimes(1);
     });
   });
 });
