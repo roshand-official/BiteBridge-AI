@@ -92,6 +92,7 @@ export function createAgentRouter(env: ApiEnv, prisma: PrismaClient): Router {
 
     const agent = new GenieAgent({
       mcpUrl: env.MCP_URL,
+      apiBaseUrl: `http://127.0.0.1:${env.API_PORT}`,
       token,
       userCity: profile.city as City,
     });

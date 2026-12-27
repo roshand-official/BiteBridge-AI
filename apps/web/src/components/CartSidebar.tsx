@@ -6,10 +6,12 @@ interface CartSidebarProps {
   loading: boolean;
   mutatingDishId: string | null;
   clearing: boolean;
+  previewLoading: boolean;
   errorMessage: string | null;
   onUpdateQuantity: (dishId: string, quantity: number) => Promise<void>;
   onRemoveItem: (dishId: string) => Promise<void>;
   onClearCart: () => Promise<void>;
+  onReviewOrder: () => Promise<void>;
   onDismissError: () => void;
 }
 
@@ -18,10 +20,12 @@ export function CartSidebar({
   loading,
   mutatingDishId,
   clearing,
+  previewLoading,
   errorMessage,
   onUpdateQuantity,
   onRemoveItem,
   onClearCart,
+  onReviewOrder,
   onDismissError,
 }: CartSidebarProps): React.JSX.Element {
   const items = cart?.items ?? [];
@@ -142,9 +146,14 @@ export function CartSidebar({
               <span>Subtotal</span>
               <strong>₹{cart?.subtotal ?? 0}</strong>
             </div>
-            <p className="muted-text cart-hint">
-              Order preview &amp; explicit confirmation will be enabled in Task 4.
-            </p>
+            <button
+              type="button"
+              className="btn-primary cart-review-btn"
+              disabled={previewLoading || clearing || mutatingDishId !== null}
+              onClick={() => void onReviewOrder()}
+            >
+              {previewLoading ? "Preparing Preview..." : "Review Order"}
+            </button>
           </div>
         </>
       )}

@@ -43,6 +43,7 @@ const ModelPlannedIntentSchema = z.discriminatedUnion("type", [
 
 export interface GenieAgentOptions {
   mcpUrl: string;
+  apiBaseUrl?: string;
   token: string;
   userCity?: City;
   provider?: GenieModelProvider;
@@ -91,6 +92,7 @@ function formatCartPreviewText(preview: Record<string, unknown>, extraPrompt: st
 
 export class GenieAgent {
   private readonly mcpUrl: string;
+  private readonly apiBaseUrl: string;
   private readonly token: string;
   private readonly provider: GenieModelProvider;
   private readonly history: AgentTurnMessage[] = [];
@@ -100,6 +102,7 @@ export class GenieAgent {
 
   constructor(options: GenieAgentOptions) {
     this.mcpUrl = options.mcpUrl;
+    this.apiBaseUrl = (options.apiBaseUrl ?? "http://127.0.0.1:4000").replace(/\/+$/, "");
     this.token = options.token;
     this.provider = options.provider ?? new GeminiModelProvider();
     this.state = {
@@ -358,9 +361,39 @@ export class GenieAgent {
           });
         }
 
+        let secondConfirmationId: string | undefined;
+        if (this.state.confirmationStage === "awaiting_second_confirmation") {
+          const hvRes = await fetch(`${this.apiBaseUrl}/orders/confirm-high-value`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${this.token}`,
+            },
+            body: JSON.stringify({ confirmationId: this.state.pendingConfirmationId }),
+          });
+          if (!hvRes.ok) {
+            const hvErr = (await hvRes.json().catch(() => ({}))) as {
+              error?: { code?: string; message?: string };
+            };
+            this.state.confirmationStage = "none";
+            this.state.pendingConfirmationId = undefined;
+            return finish({
+              reply: `High-value confirmation failed (${hvErr.error?.code ?? hvRes.status}): ${hvErr.error?.message ?? "Please preview again."}`,
+              askedClarification: false,
+              requiresConfirmation: false,
+              requiresSecondConfirmation: false,
+            });
+          }
+          const hvData = (await hvRes.json()) as { secondConfirmationId: string };
+          secondConfirmationId = hvData.secondConfirmationId;
+        }
+
         const placed = await this.callMcpTool(
           "place_order",
-          { confirmationId: this.state.pendingConfirmationId },
+          {
+            confirmationId: this.state.pendingConfirmationId,
+            ...(secondConfirmationId ? { secondConfirmationId } : {}),
+          },
           toolCalls,
         );
 

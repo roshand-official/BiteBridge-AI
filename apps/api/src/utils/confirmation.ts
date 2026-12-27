@@ -11,6 +11,12 @@ export function generateConfirmationToken(): { rawToken: string; tokenHash: stri
   return { rawToken, tokenHash };
 }
 
+export function generateHighValueConfirmationToken(): { rawToken: string; tokenHash: string } {
+  const rawToken = `bb_hvconf_${randomBytes(32).toString("base64url")}`;
+  const tokenHash = hashConfirmationToken(rawToken);
+  return { rawToken, tokenHash };
+}
+
 /**
  * Computes the SHA-256 hex digest of a raw confirmation token.
  */

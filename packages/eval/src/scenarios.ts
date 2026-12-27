@@ -980,6 +980,7 @@ export const EVAL_SCENARIOS: EvalScenario[] = [
         });
         const hvAgent = new GenieAgent({
           mcpUrl: ctx.mcpUrl,
+          apiBaseUrl: ctx.apiBaseUrl,
           token: hvSession.token,
           userCity: "Mumbai",
         });

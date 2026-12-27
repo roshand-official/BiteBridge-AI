@@ -219,6 +219,9 @@ export function registerBiteBridgeTools(
         const result = await apiClient.request<OrderResponse>("POST", "/orders", token, {
           body: {
             confirmationId: args.confirmationId,
+            ...(args.secondConfirmationId !== undefined
+              ? { secondConfirmationId: args.secondConfirmationId }
+              : {}),
             ...(args.deliveryAddress !== undefined
               ? { deliveryAddress: args.deliveryAddress }
               : {}),

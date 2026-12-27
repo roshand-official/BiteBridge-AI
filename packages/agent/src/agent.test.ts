@@ -177,7 +177,7 @@ describe("BiteBridge Genie Agent (Real MCP + API Integration)", () => {
       city: "Mumbai",
       budget: 10000,
     });
-    const agent = new GenieAgent({ mcpUrl, token, userCity: "Mumbai" });
+    const agent = new GenieAgent({ mcpUrl, apiBaseUrl, token, userCity: "Mumbai" });
 
     try {
       // 10x chicken biryani (> ₹2,000)
@@ -205,7 +205,7 @@ describe("BiteBridge Genie Agent (Real MCP + API Integration)", () => {
       allergens: ["tree_nut"],
       city: "Mumbai",
     });
-    const agent = new GenieAgent({ mcpUrl, token, userCity: "Mumbai" });
+    const agent = new GenieAgent({ mcpUrl, apiBaseUrl, token, userCity: "Mumbai" });
 
     try {
       // Zero-match: tree-nut-free dessert <= 150 in Mumbai

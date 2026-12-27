@@ -1,9 +1,15 @@
 import React, { useCallback, useEffect, useState } from "react";
-import type { CartResponse } from "@bitebridge/shared";
+import type {
+  CartResponse,
+  OrderPreviewResponse,
+  OrderResponse,
+} from "@bitebridge/shared";
 import { ApiClientError, apiClient } from "./api/client.js";
 import { AuthPage } from "./components/AuthPage.js";
 import { CartSidebar } from "./components/CartSidebar.js";
 import { Header, type ActiveTab } from "./components/Header.js";
+import { OrderCheckoutPanel } from "./components/OrderCheckoutPanel.js";
+import { OrderSuccessCard } from "./components/OrderSuccessCard.js";
 import { ProfileSettings } from "./components/ProfileSettings.js";
 import { RestaurantBrowser } from "./components/RestaurantBrowser.js";
 import { AuthProvider, useAuth } from "./context/AuthContext.js";
@@ -18,9 +24,15 @@ function AppShell(): React.JSX.Element {
   const [clearingCart, setClearingCart] = useState<boolean>(false);
   const [cartError, setCartError] = useState<string | null>(null);
 
+  const [orderPreview, setOrderPreview] = useState<OrderPreviewResponse | null>(null);
+  const [previewLoading, setPreviewLoading] = useState<boolean>(false);
+  const [placedOrder, setPlacedOrder] = useState<OrderResponse | null>(null);
+
   useEffect(() => {
     setActiveTab("browse");
     setCartError(null);
+    setOrderPreview(null);
+    setPlacedOrder(null);
   }, [isAuthenticated, user?.id]);
 
   const loadCart = useCallback(
@@ -114,6 +126,7 @@ function AppShell(): React.JSX.Element {
     try {
       const updated = await apiClient.clearCart(token);
       setCart(updated);
+      setOrderPreview(null);
     } catch (error) {
       setCartError(
         error instanceof ApiClientError ? error.message : "Could not clear your cart.",
@@ -121,6 +134,31 @@ function AppShell(): React.JSX.Element {
     } finally {
       setClearingCart(false);
     }
+  }
+
+  async function handleReviewOrder(): Promise<void> {
+    if (!token) return;
+    setPreviewLoading(true);
+    setCartError(null);
+    try {
+      const preview = await apiClient.previewOrder(token);
+      setPlacedOrder(null);
+      setOrderPreview(preview);
+    } catch (error) {
+      setCartError(
+        error instanceof ApiClientError
+          ? error.message
+          : "Unable to generate order preview right now.",
+      );
+    } finally {
+      setPreviewLoading(false);
+    }
+  }
+
+  async function handleOrderPlaced(order: OrderResponse): Promise<void> {
+    setOrderPreview(null);
+    setPlacedOrder(order);
+    await loadCart();
   }
 
   return (
@@ -180,6 +218,26 @@ function AppShell(): React.JSX.Element {
               </div>
             </section>
           </div>
+        ) : placedOrder ? (
+          <OrderSuccessCard
+            order={placedOrder}
+            onBrowseAgain={() => {
+              setPlacedOrder(null);
+              setActiveTab("browse");
+            }}
+            onOpenWorkspace={() => {
+              setPlacedOrder(null);
+              setActiveTab("workspace");
+            }}
+          />
+        ) : orderPreview ? (
+          <OrderCheckoutPanel
+            preview={orderPreview}
+            cart={cart}
+            onRefreshPreview={handleReviewOrder}
+            onOrderPlaced={handleOrderPlaced}
+            onBackToBrowse={() => setOrderPreview(null)}
+          />
         ) : (
           <div className="browse-layout">
             <RestaurantBrowser
@@ -193,10 +251,12 @@ function AppShell(): React.JSX.Element {
               loading={cartLoading}
               mutatingDishId={mutatingDishId}
               clearing={clearingCart}
+              previewLoading={previewLoading}
               errorMessage={cartError}
               onUpdateQuantity={handleUpdateQuantity}
               onRemoveItem={handleRemoveItem}
               onClearCart={handleClearCart}
+              onReviewOrder={handleReviewOrder}
               onDismissError={() => setCartError(null)}
             />
           </div>

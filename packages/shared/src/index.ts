@@ -351,6 +351,8 @@ export const EtaBasisSchema = z.enum([
 ]);
 export type EtaBasis = z.infer<typeof EtaBasisSchema>;
 
+export const HIGH_VALUE_ORDER_THRESHOLD = 2000;
+
 export const OrderPreviewResponseSchema = z.object({
   confirmationId: z.string().min(1),
   expiresAt: z.string(),
@@ -360,6 +362,7 @@ export const OrderPreviewResponseSchema = z.object({
   items: z.array(OrderPreviewItemSchema),
   subtotal: z.number().int().positive(),
   totalItems: z.number().int().positive(),
+  requiresSecondConfirmation: z.boolean(),
   estimatedPrepMinutes: z.number().int().positive(),
   estimatedTravelMinutes: z.number().int().positive().nullable(),
   estimatedTotalMinutes: z.number().int().positive().nullable(),
@@ -368,8 +371,21 @@ export const OrderPreviewResponseSchema = z.object({
 });
 export type OrderPreviewResponse = z.infer<typeof OrderPreviewResponseSchema>;
 
+export const ConfirmHighValueOrderRequestSchema = z.object({
+  confirmationId: z.string().trim().min(1, "Confirmation ID is required").max(256),
+});
+export type ConfirmHighValueOrderRequest = z.infer<typeof ConfirmHighValueOrderRequestSchema>;
+
+export const ConfirmHighValueOrderResponseSchema = z.object({
+  confirmationId: z.string().min(1),
+  secondConfirmationId: z.string().min(1),
+  expiresAt: z.string(),
+});
+export type ConfirmHighValueOrderResponse = z.infer<typeof ConfirmHighValueOrderResponseSchema>;
+
 export const PlaceOrderRequestSchema = z.object({
   confirmationId: z.string().trim().min(1, "Confirmation ID is required").max(256),
+  secondConfirmationId: z.string().trim().min(1).max(256).optional(),
   deliveryAddress: z.string().trim().min(1).max(500).optional(),
 });
 export type PlaceOrderRequest = z.infer<typeof PlaceOrderRequestSchema>;

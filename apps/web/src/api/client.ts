@@ -3,7 +3,12 @@ import type {
   ApiErrorResponse,
   AuthResponse,
   CartResponse,
+  ConfirmHighValueOrderRequest,
+  ConfirmHighValueOrderResponse,
   LoginRequest,
+  OrderPreviewResponse,
+  OrderResponse,
+  PlaceOrderRequest,
   PublicUser,
   RegisterRequest,
   RestaurantMenuQuery,
@@ -238,6 +243,40 @@ export const apiClient = {
     return requestJson<CartResponse>("/cart", {
       method: "DELETE",
       token,
+      signal,
+    });
+  },
+
+  previewOrder(token: string, signal?: AbortSignal): Promise<OrderPreviewResponse> {
+    return requestJson<OrderPreviewResponse>("/orders/preview", {
+      method: "POST",
+      token,
+      signal,
+    });
+  },
+
+  confirmHighValueOrder(
+    token: string,
+    payload: ConfirmHighValueOrderRequest,
+    signal?: AbortSignal,
+  ): Promise<ConfirmHighValueOrderResponse> {
+    return requestJson<ConfirmHighValueOrderResponse>("/orders/confirm-high-value", {
+      method: "POST",
+      token,
+      body: payload,
+      signal,
+    });
+  },
+
+  placeOrder(
+    token: string,
+    payload: PlaceOrderRequest,
+    signal?: AbortSignal,
+  ): Promise<OrderResponse> {
+    return requestJson<OrderResponse>("/orders", {
+      method: "POST",
+      token,
+      body: payload,
       signal,
     });
   },

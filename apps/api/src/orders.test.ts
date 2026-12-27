@@ -671,4 +671,167 @@ describe("BiteBridge Commerce API — Order Preview, Confirmation & Placement", 
     assert.equal(prevNoCoords.distanceKm, null);
     assert.equal(prevNoCoords.etaBasis, "prep_only_no_user_coordinates");
   });
+
+  it("enforces backend-issued second confirmation for orders above ₹2,000 while keeping <= ₹2,000 single-step", async () => {
+    const hvUser = await registerUser({
+      prefix: "hvorder",
+      diet: "nonveg",
+      budget: 10000,
+    });
+    const otherUser = await registerUser({
+      prefix: "hvother",
+      diet: "nonveg",
+      budget: 10000,
+    });
+
+    // 1. High-value order: 9 x 250 = ₹2,250 (> ₹2,000)
+    assert.equal((await addCartItem(hvUser.token, dishIds.nonveg, 9)).status, 200);
+    const prevRes = await previewOrder(hvUser.token);
+    assert.equal(prevRes.status, 200);
+    const preview = (await prevRes.json()) as {
+      confirmationId: string;
+      subtotal: number;
+      requiresSecondConfirmation: boolean;
+    };
+    assert.equal(preview.subtotal, 2250);
+    assert.equal(preview.requiresSecondConfirmation, true);
+
+    // Direct POST /orders without secondConfirmationId or with client boolean must fail
+    const noSecondRes = await placeOrder(hvUser.token, preview.confirmationId, {
+      confirmed: true,
+    });
+    assert.equal(noSecondRes.status, 409);
+    assert.equal(
+      ((await noSecondRes.json()) as { error: { code: string } }).error.code,
+      "HIGH_VALUE_CONFIRMATION_REQUIRED",
+    );
+
+    // Another user cannot request high-value confirmation for hvUser's preview
+    const otherHvRes = await fetch(`${baseUrl}/orders/confirm-high-value`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${otherUser.token}`,
+      },
+      body: JSON.stringify({ confirmationId: preview.confirmationId }),
+    });
+    assert.equal(otherHvRes.status, 403);
+
+    // Valid high-value confirmation issued for hvUser
+    const hvConfRes = await fetch(`${baseUrl}/orders/confirm-high-value`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${hvUser.token}`,
+      },
+      body: JSON.stringify({ confirmationId: preview.confirmationId }),
+    });
+    assert.equal(hvConfRes.status, 200);
+    const hvConf = (await hvConfRes.json()) as { secondConfirmationId: string };
+    assert.ok(hvConf.secondConfirmationId.startsWith("bb_hvconf_"));
+
+    // Requesting a second high-value token for the same preview is rejected
+    const dupHvConfRes = await fetch(`${baseUrl}/orders/confirm-high-value`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${hvUser.token}`,
+      },
+      body: JSON.stringify({ confirmationId: preview.confirmationId }),
+    });
+    assert.equal(dupHvConfRes.status, 409);
+
+    // Bogus secondConfirmationId is rejected with 403
+    const bogusSecond = await placeOrder(hvUser.token, preview.confirmationId, {
+      secondConfirmationId: "bb_hvconf_fake",
+    });
+    assert.equal(bogusSecond.status, 403);
+
+    // Other user cannot place using hvUser's both tokens
+    const crossPlace = await placeOrder(otherUser.token, preview.confirmationId, {
+      secondConfirmationId: hvConf.secondConfirmationId,
+    });
+    assert.equal(crossPlace.status, 403);
+
+    // Mutate cart -> invalidates both tokens (409 STALE_CONFIRMATION)
+    assert.equal((await addCartItem(hvUser.token, dishIds.nonveg, 1)).status, 200);
+    const stalePlace = await placeOrder(hvUser.token, preview.confirmationId, {
+      secondConfirmationId: hvConf.secondConfirmationId,
+    });
+    assert.equal(stalePlace.status, 409);
+    assert.equal(
+      ((await stalePlace.json()) as { error: { code: string } }).error.code,
+      "STALE_CONFIRMATION",
+    );
+
+    // Fresh preview -> expired confirmation is rejected (410)
+    const prevExp = (await (await previewOrder(hvUser.token)).json()) as {
+      confirmationId: string;
+    };
+    const hvExpConf = (await (
+      await fetch(`${baseUrl}/orders/confirm-high-value`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${hvUser.token}`,
+        },
+        body: JSON.stringify({ confirmationId: prevExp.confirmationId }),
+      })
+    ).json()) as { secondConfirmationId: string };
+
+    await prisma.orderConfirmation.update({
+      where: { token: hashConfirmationToken(prevExp.confirmationId) },
+      data: { expiresAt: new Date(Date.now() - 1000) },
+    });
+    const expPlace = await placeOrder(hvUser.token, prevExp.confirmationId, {
+      secondConfirmationId: hvExpConf.secondConfirmationId,
+    });
+    assert.equal(expPlace.status, 410);
+    assert.equal(
+      ((await expPlace.json()) as { error: { code: string } }).error.code,
+      "CONFIRMATION_EXPIRED",
+    );
+
+    // Fresh preview + valid secondConfirmationId -> succeeds (201), and reuse fails (409)
+    const prevOk = (await (await previewOrder(hvUser.token)).json()) as {
+      confirmationId: string;
+    };
+    const hvOkConf = (await (
+      await fetch(`${baseUrl}/orders/confirm-high-value`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${hvUser.token}`,
+        },
+        body: JSON.stringify({ confirmationId: prevOk.confirmationId }),
+      })
+    ).json()) as { secondConfirmationId: string };
+
+    const okPlace = await placeOrder(hvUser.token, prevOk.confirmationId, {
+      secondConfirmationId: hvOkConf.secondConfirmationId,
+    });
+    assert.equal(okPlace.status, 201);
+    assert.equal(((await okPlace.json()) as { status: string }).status, "PLACED");
+
+    const reusePlace = await placeOrder(hvUser.token, prevOk.confirmationId, {
+      secondConfirmationId: hvOkConf.secondConfirmationId,
+    });
+    assert.equal(reusePlace.status, 409);
+    assert.equal(
+      ((await reusePlace.json()) as { error: { code: string } }).error.code,
+      "CONFIRMATION_ALREADY_USED",
+    );
+
+    // 2. Normal order <= ₹2,000 (8 x 250 = ₹2,000) works with single confirmation
+    assert.equal((await addCartItem(hvUser.token, dishIds.nonveg, 8)).status, 200);
+    const normalPrev = (await (await previewOrder(hvUser.token)).json()) as {
+      confirmationId: string;
+      subtotal: number;
+      requiresSecondConfirmation: boolean;
+    };
+    assert.equal(normalPrev.subtotal, 2000);
+    assert.equal(normalPrev.requiresSecondConfirmation, false);
+    const normalPlace = await placeOrder(hvUser.token, normalPrev.confirmationId);
+    assert.equal(normalPlace.status, 201);
+  });
 });
