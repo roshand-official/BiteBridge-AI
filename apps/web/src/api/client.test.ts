@@ -4,6 +4,7 @@ import {
   ApiClientError,
   DEFAULT_REQUEST_TIMEOUT_MS,
   apiClient,
+  resolveApiBaseUrl,
 } from "./client.js";
 
 describe("apiClient", () => {
@@ -234,5 +235,14 @@ describe("apiClient", () => {
     });
     await vi.advanceTimersByTimeAsync(AGENT_CHAT_TIMEOUT_MS - DEFAULT_REQUEST_TIMEOUT_MS);
     await expectation;
+  });
+
+  it("uses same-origin relative URLs in production when VITE_API_BASE_URL is unset", () => {
+    expect(resolveApiBaseUrl(undefined, false)).toBe("");
+    expect(resolveApiBaseUrl("  ", false)).toBe("");
+    expect(resolveApiBaseUrl(undefined, true)).toBe("http://localhost:4000");
+    expect(resolveApiBaseUrl("https://api.bitebridge.ai/", false)).toBe(
+      "https://api.bitebridge.ai",
+    );
   });
 });

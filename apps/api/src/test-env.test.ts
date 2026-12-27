@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { ApiEnv } from "./config/env.js";
+import { loadEnv, resolveAgentApiBaseUrl, type ApiEnv } from "./config/env.js";
 import { resolveTestEnv } from "./test-helpers/test-env.js";
 
 const baseEnv: ApiEnv = {
@@ -104,5 +104,41 @@ describe("API Integration Test Database Safeguards", () => {
       TEST_DATABASE_URL: testUrl,
     });
     assert.equal(resolved.DATABASE_URL, testUrl);
+  });
+
+  it("normalizes service-bound MCP_URL and resolves agent API base URL without production localhost", () => {
+    const prevEnv = { ...process.env };
+    try {
+      process.env.DATABASE_URL = "postgresql://postgres:postgres@localhost:5432/bitebridge";
+      process.env.JWT_SECRET = "a-very-strong-test-secret-that-is-32-chars-long";
+      process.env.MCP_URL = "https://bitebridge-mcp.vercel.app";
+      process.env.API_BASE_URL = "";
+
+      const loaded = loadEnv();
+      assert.equal(loaded.MCP_URL, "https://bitebridge-mcp.vercel.app/mcp");
+
+      assert.equal(
+        resolveAgentApiBaseUrl(
+          { API_BASE_URL: undefined, API_PORT: 4000 },
+          { VERCEL_PROJECT_PRODUCTION_URL: "bitebridge.vercel.app" },
+        ),
+        "https://bitebridge.vercel.app",
+      );
+
+      assert.equal(
+        resolveAgentApiBaseUrl(
+          { API_BASE_URL: "https://api.bitebridge.ai/", API_PORT: 4000 },
+          { VERCEL_PROJECT_PRODUCTION_URL: "bitebridge.vercel.app" },
+        ),
+        "https://api.bitebridge.ai",
+      );
+
+      assert.equal(
+        resolveAgentApiBaseUrl({ API_BASE_URL: undefined, API_PORT: 4000 }, {}),
+        "http://127.0.0.1:4000",
+      );
+    } finally {
+      process.env = prevEnv;
+    }
   });
 });

@@ -9,7 +9,7 @@ import {
   type City,
   type UserProfileResponse,
 } from "@bitebridge/shared";
-import type { ApiEnv } from "../config/env.js";
+import { type ApiEnv, resolveAgentApiBaseUrl } from "../config/env.js";
 import { createAuthenticateMiddleware } from "../middleware/authenticate.js";
 import { AppError } from "../middleware/error-handler.js";
 import type { ApiRateLimiters } from "../middleware/rate-limit.js";
@@ -142,7 +142,7 @@ export function createAgentRouter(
 
     const agent = createAgent({
       mcpUrl: env.MCP_URL,
-      apiBaseUrl: `http://127.0.0.1:${env.API_PORT}`,
+      apiBaseUrl: resolveAgentApiBaseUrl(env),
       token,
       userCity: profile.city as City,
     });

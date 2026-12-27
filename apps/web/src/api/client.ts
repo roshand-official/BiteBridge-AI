@@ -47,9 +47,18 @@ export class ApiClientError extends Error {
 export const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 export const AGENT_CHAT_TIMEOUT_MS = 30_000;
 
-const API_BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL?.trim() || "http://localhost:4000"
-).replace(/\/+$/, "");
+export function resolveApiBaseUrl(
+  rawUrl: string | undefined = import.meta.env.VITE_API_BASE_URL,
+  isDev: boolean = import.meta.env.DEV,
+): string {
+  const trimmed = rawUrl?.trim() ?? "";
+  if (trimmed.length > 0) {
+    return trimmed.replace(/\/+$/, "");
+  }
+  return isDev ? "http://localhost:4000" : "";
+}
+
+const API_BASE_URL = resolveApiBaseUrl();
 
 async function requestJson<T>(
   path: string,

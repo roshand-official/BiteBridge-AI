@@ -1,0 +1,57 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "web": {
+      "root": "apps/web",
+      "framework": "vite",
+      "installCommand": "pnpm install --frozen-lockfile",
+      "buildCommand": "pnpm --filter @bitebridge/shared build && pnpm --filter @bitebridge/web build",
+      "outputDirectory": "dist"
+    },
+    "api": {
+      "root": "apps/api",
+      "framework": "express",
+      "entrypoint": "src/vercel.ts",
+      "installCommand": "pnpm install --frozen-lockfile",
+      "buildCommand": "pnpm --filter @bitebridge/db generate && pnpm --filter @bitebridge/shared build && pnpm --filter @bitebridge/core build && pnpm --filter @bitebridge/db build && pnpm --filter @bitebridge/agent build && pnpm --filter @bitebridge/api build",
+      "bindings": [
+        {
+          "type": "service",
+          "service": "mcp-server",
+          "format": "url",
+          "env": "MCP_URL"
+        }
+      ]
+    },
+    "mcp-server": {
+      "root": "apps/mcp-server",
+      "framework": "express",
+      "entrypoint": "src/vercel.ts",
+      "installCommand": "pnpm install --frozen-lockfile",
+      "buildCommand": "pnpm --filter @bitebridge/shared build && pnpm --filter @bitebridge/core build && pnpm --filter @bitebridge/mcp-server build",
+      "bindings": [
+        {
+          "type": "service",
+          "service": "api",
+          "format": "url",
+          "env": "API_BASE_URL"
+        }
+      ]
+    }
+  },
+  "rewrites": [
+    { "source": "/health", "destination": { "service": "api" } },
+    { "source": "/auth/(.*)", "destination": { "service": "api" } },
+    { "source": "/agent/(.*)", "destination": { "service": "api" } },
+    { "source": "/profile", "destination": { "service": "api" } },
+    { "source": "/restaurants", "destination": { "service": "api" } },
+    { "source": "/restaurants/(.*)", "destination": { "service": "api" } },
+    { "source": "/cart", "destination": { "service": "api" } },
+    { "source": "/cart/(.*)", "destination": { "service": "api" } },
+    { "source": "/orders", "destination": { "service": "api" } },
+    { "source": "/orders/(.*)", "destination": { "service": "api" } },
+    { "source": "/api/eval/token", "destination": { "service": "api" } },
+    { "source": "/mcp", "destination": { "service": "mcp-server" } },
+    { "source": "/(.*)", "destination": { "service": "web" } }
+  ]
+}
