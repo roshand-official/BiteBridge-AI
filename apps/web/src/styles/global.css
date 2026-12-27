@@ -1179,6 +1179,42 @@ button:focus-visible {
   gap: 0.75rem;
 }
 
+.quick-actions-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  border: 1px solid #fed7aa;
+}
+
+.quick-actions-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--accent-hover);
+}
+
+.quick-actions-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.quick-action-btn {
+  border-color: #fdba74;
+  color: var(--accent-hover);
+  background: var(--surface);
+}
+
+.quick-action-btn:hover:not(:disabled) {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
 .chat-input {
   flex: 1;
   padding: 0.75rem 1rem;

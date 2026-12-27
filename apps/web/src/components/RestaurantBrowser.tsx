@@ -27,6 +27,7 @@ interface RestaurantBrowserProps {
   mutatingDishId: string | null;
   onAddToCart: (dishId: string, quantity: number) => Promise<boolean>;
   onClearCart: () => Promise<boolean>;
+  onSelectRestaurant?: (restaurant: RestaurantSummary | null) => void;
 }
 
 function formatPriceBand(band: number): string {
@@ -44,6 +45,7 @@ export function RestaurantBrowser({
   mutatingDishId,
   onAddToCart,
   onClearCart,
+  onSelectRestaurant,
 }: RestaurantBrowserProps): React.JSX.Element {
   const { token, profile, logout } = useAuth();
 
@@ -206,6 +208,7 @@ export function RestaurantBrowser({
     setMenuPage(1);
     setConflictDishId(null);
     setSelectedRestaurant(restaurant);
+    onSelectRestaurant?.(restaurant);
   }
 
   function handleResetFilters(): void {
@@ -243,6 +246,7 @@ export function RestaurantBrowser({
             className="btn-secondary btn-compact"
             onClick={() => {
               setSelectedRestaurant(null);
+              onSelectRestaurant?.(null);
               setConflictDishId(null);
             }}
           >
