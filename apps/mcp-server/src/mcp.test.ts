@@ -6,7 +6,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { MAX_CART_ITEM_QUANTITY, type Dish, type Restaurant } from "@bitebridge/shared";
@@ -870,6 +870,173 @@ describe("BiteBridge Official MCP Server (Streamable HTTP)", () => {
       await connA.client.close();
       await connB.transport.close();
       await connB.client.close();
+    }
+  });
+
+  it("rejects cancel_order with ORDER_CANNOT_BE_CANCELLED when order status is preparing", async () => {
+    const user = await registerUser({ prefix: "mcpNonCancel", diet: "veg", budget: 1000 });
+    const { client, transport } = await createConnectedMcpClient(user.token);
+    const dbModule = (await import(
+      pathToFileURL(path.resolve(repoRoot, "packages/db/dist/index.js")).href
+    )) as {
+      createPrismaClient: (opts: { databaseUrl: string }) => {
+        order: {
+          update: (args: { where: { id: string }; data: { status: string } }) => Promise<unknown>;
+        };
+        $disconnect: () => Promise<void>;
+      };
+    };
+    const prisma = dbModule.createPrismaClient({
+      databaseUrl: requireIsolatedTestDatabaseUrl(),
+    });
+
+    try {
+      await client.callTool({
+        name: "add_to_cart",
+        arguments: { dishId: safeVegJainDish.id, quantity: 1 },
+      });
+      const preview = parseToolJson(
+        await client.callTool({ name: "preview_order", arguments: {} }),
+      ) as { confirmationId: string };
+      const placed = parseToolJson(
+        await client.callTool({
+          name: "place_order",
+          arguments: { confirmationId: preview.confirmationId },
+        }),
+      ) as { id: string };
+
+      await prisma.order.update({
+        where: { id: placed.id },
+        data: { status: "preparing" },
+      });
+
+      const cancelRes = await client.callTool({
+        name: "cancel_order",
+        arguments: { orderId: placed.id },
+      });
+      assert.equal(cancelRes.isError, true);
+      assert.equal(
+        (parseToolJson(cancelRes) as { error: { code: string } }).error.code,
+        "ORDER_CANNOT_BE_CANCELLED",
+      );
+    } finally {
+      await prisma.$disconnect();
+      await transport.close();
+      await client.close();
+    }
+  });
+
+  it("returns ORDER_NOT_FOUND when tracking or cancelling an unknown order UUID", async () => {
+    const user = await registerUser({ prefix: "mcpOrder404", diet: "veg" });
+    const { client, transport } = await createConnectedMcpClient(user.token);
+    const missingOrderId = randomUUID();
+
+    try {
+      const trackRes = await client.callTool({
+        name: "track_order",
+        arguments: { orderId: missingOrderId },
+      });
+      assert.equal(trackRes.isError, true);
+      assert.equal(
+        (parseToolJson(trackRes) as { error: { code: string } }).error.code,
+        "ORDER_NOT_FOUND",
+      );
+
+      const cancelRes = await client.callTool({
+        name: "cancel_order",
+        arguments: { orderId: missingOrderId },
+      });
+      assert.equal(cancelRes.isError, true);
+      assert.equal(
+        (parseToolJson(cancelRes) as { error: { code: string } }).error.code,
+        "ORDER_NOT_FOUND",
+      );
+    } finally {
+      await transport.close();
+      await client.close();
+    }
+  });
+
+  it("rejects place_order with INVALID_HIGH_VALUE_CONFIRMATION when secondConfirmationId is invalid", async () => {
+    const user = await registerUser({ prefix: "mcpBadHv", diet: "veg", budget: 10000 });
+    const { client, transport } = await createConnectedMcpClient(user.token);
+
+    try {
+      const qty = Math.floor(2001 / expensiveDish.price) + 1;
+      assert.ok(qty <= MAX_CART_ITEM_QUANTITY);
+
+      const addRes = await client.callTool({
+        name: "add_to_cart",
+        arguments: { dishId: expensiveDish.id, quantity: qty },
+      });
+      assert.equal(Boolean(addRes.isError), false);
+
+      const preview = parseToolJson(
+        await client.callTool({ name: "preview_order", arguments: {} }),
+      ) as { confirmationId: string; requiresSecondConfirmation: boolean };
+      assert.equal(preview.requiresSecondConfirmation, true);
+
+      const placeRes = await client.callTool({
+        name: "place_order",
+        arguments: {
+          confirmationId: preview.confirmationId,
+          secondConfirmationId: "bb_hvconf_forged_invalid",
+        },
+      });
+      assert.equal(placeRes.isError, true);
+      assert.equal(
+        (parseToolJson(placeRes) as { error: { code: string } }).error.code,
+        "INVALID_HIGH_VALUE_CONFIRMATION",
+      );
+    } finally {
+      await transport.close();
+      await client.close();
+    }
+  });
+
+  it("handles concurrent cancel_order calls via separate MCP clients with one success and one 409 conflict", async () => {
+    const user = await registerUser({ prefix: "mcpConcCancel", diet: "veg", budget: 1000 });
+    const conn1 = await createConnectedMcpClient(user.token);
+    const conn2 = await createConnectedMcpClient(user.token);
+
+    try {
+      await conn1.client.callTool({
+        name: "add_to_cart",
+        arguments: { dishId: safeVegJainDish.id, quantity: 1 },
+      });
+      const preview = parseToolJson(
+        await conn1.client.callTool({ name: "preview_order", arguments: {} }),
+      ) as { confirmationId: string };
+      const placed = parseToolJson(
+        await conn1.client.callTool({
+          name: "place_order",
+          arguments: { confirmationId: preview.confirmationId },
+        }),
+      ) as { id: string };
+
+      const [r1, r2] = await Promise.all([
+        conn1.client.callTool({ name: "cancel_order", arguments: { orderId: placed.id } }),
+        conn2.client.callTool({ name: "cancel_order", arguments: { orderId: placed.id } }),
+      ]);
+
+      const successes = [r1, r2].filter((r) => !r.isError);
+      const failures = [r1, r2].filter((r) => Boolean(r.isError));
+      assert.equal(successes.length, 1);
+      assert.equal(failures.length, 1);
+
+      const okPayload = parseToolJson(successes[0]!) as { status: string };
+      assert.equal(okPayload.status, "cancelled");
+
+      const errPayload = parseToolJson(failures[0]!) as { error: { code: string } };
+      assert.ok(
+        ["ORDER_ALREADY_CANCELLED", "ORDER_CANNOT_BE_CANCELLED"].includes(errPayload.error.code),
+        `Unexpected conflict code: ${errPayload.error.code}`,
+      );
+    } finally {
+      await conn1.transport.close();
+      await conn1.client.close();
+      await conn2.transport.close();
+      await conn2.client.close();
     }
   });
 });
