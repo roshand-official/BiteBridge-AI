@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import express, { type Express, type Request, type Response } from "express";
+import helmet from "helmet";
 import type { HealthStatus } from "@bitebridge/shared";
 import {
   CommerceApiClient,
@@ -40,6 +41,13 @@ export function createMcpHttpApp(env: McpEnv): Express {
   const app = express();
   const apiClient = new CommerceApiClient(env.API_BASE_URL);
   const corsPolicy = parseAllowedCorsOrigins(env.CORS_ORIGIN, env.NODE_ENV);
+
+  app.disable("x-powered-by");
+  app.use(
+    helmet({
+      crossOriginResourcePolicy: { policy: "cross-origin" },
+    }),
+  );
 
   app.use((req, res, next) => {
     const origin = req.headers.origin;
@@ -158,7 +166,8 @@ export function createMcpHttpApp(env: McpEnv): Express {
       await server.connect(transport);
       await transport.handleRequest(req, res, req.body);
     } catch (error) {
-      console.error("[mcp-server] Error handling MCP request:", error);
+      const errorType = error instanceof Error ? error.name : "UnknownError";
+      console.error(`[mcp-server] Error handling MCP request (${errorType})`);
       if (!res.headersSent) {
         res.status(500).json({
           jsonrpc: "2.0",

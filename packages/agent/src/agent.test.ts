@@ -101,6 +101,9 @@ describe("BiteBridge Genie Agent (Unit)", () => {
     const turn = await agent.handleTurn("order a dosa in Bengaluru");
     assert.equal(turn.placedOrderId, undefined);
     assert.ok(turn.reply.toLowerCase().includes("error"));
+    assert.ok(!turn.reply.includes("127.0.0.1"));
+    assert.ok(!turn.reply.includes("ECONNREFUSED"));
+    assert.ok(!turn.reply.toLowerCase().includes("fetch failed"));
   });
 });
 

@@ -644,10 +644,9 @@ export class GenieAgent {
         requiresConfirmation: true,
         requiresSecondConfirmation: subtotal > HIGH_VALUE_CONFIRMATION_THRESHOLD,
       });
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
+    } catch {
       return finish({
-        reply: `I encountered an error communicating with the ordering service: ${msg}`,
+        reply: "I encountered an error communicating with the ordering service. Please try again.",
         askedClarification: false,
         requiresConfirmation: false,
         requiresSecondConfirmation: false,

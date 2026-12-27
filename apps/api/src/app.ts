@@ -1,6 +1,7 @@
 import { createPrismaClient, type PrismaClient } from "@bitebridge/db";
 import cors from "cors";
 import express, { type Express } from "express";
+import helmet from "helmet";
 import type { ApiEnv } from "./config/env.js";
 import { errorHandler, notFoundHandler } from "./middleware/error-handler.js";
 import {
@@ -29,8 +30,14 @@ export function createApp(
   const app = express();
   const limiters = createRateLimiters(env, options?.rateLimits);
 
+  app.disable("x-powered-by");
   app.set("trust proxy", env.TRUST_PROXY);
 
+  app.use(
+    helmet({
+      crossOriginResourcePolicy: { policy: "cross-origin" },
+    }),
+  );
   app.use(
     cors({
       origin: env.CORS_ORIGIN,

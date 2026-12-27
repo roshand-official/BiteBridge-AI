@@ -32,7 +32,7 @@ function toToolSuccess<T extends Record<string, unknown>>(data: T, note?: string
   };
 }
 
-function toToolError(error: unknown) {
+export function toToolError(error: unknown) {
   if (error instanceof CommerceApiError) {
     return {
       isError: true as const,
@@ -55,7 +55,6 @@ function toToolError(error: unknown) {
     };
   }
 
-  const message = error instanceof Error ? error.message : "Unexpected tool execution error";
   return {
     isError: true as const,
     content: [
@@ -65,7 +64,7 @@ function toToolError(error: unknown) {
           {
             error: {
               code: "INTERNAL_ERROR",
-              message,
+              message: "Unexpected tool execution error",
             },
           },
           null,

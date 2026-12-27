@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { describe, it } from "node:test";
+import { CommerceApiError } from "./api-client.js";
 import {
   DEFAULT_DEV_CORS_ORIGINS,
   loadEnv,
@@ -9,6 +10,7 @@ import {
   type McpEnv,
 } from "./config/env.js";
 import { createMcpHttpApp } from "./server.js";
+import { toToolError } from "./tools.js";
 
 async function withMcpServer(
   env: McpEnv,
@@ -237,6 +239,13 @@ describe("MCP Server CORS Security", () => {
       const noOriginHealth = await fetch(`${baseUrl}/health`);
       assert.equal(noOriginHealth.status, 200);
       assert.equal(noOriginHealth.headers.get("access-control-allow-origin"), null);
+      assert.equal(noOriginHealth.headers.get("x-powered-by"), null);
+      assert.equal(noOriginHealth.headers.get("x-content-type-options"), "nosniff");
+      assert.equal(noOriginHealth.headers.get("x-frame-options"), "SAMEORIGIN");
+      assert.equal(
+        noOriginHealth.headers.get("cross-origin-resource-policy"),
+        "cross-origin",
+      );
 
       const noOriginPost = await fetch(`${baseUrl}/mcp`, {
         method: "POST",
@@ -245,6 +254,32 @@ describe("MCP Server CORS Security", () => {
       });
       assert.equal(noOriginPost.status, 401);
       assert.equal(noOriginPost.headers.get("access-control-allow-origin"), null);
+      assert.equal(noOriginPost.headers.get("x-powered-by"), null);
+      assert.equal(noOriginPost.headers.get("x-content-type-options"), "nosniff");
     });
+  });
+
+  it("sanitizes unexpected tool exceptions while preserving CommerceApiError details", () => {
+    const unexpected = toToolError(new Error("fetch failed http://127.0.0.1:4000/internal-secret"));
+    assert.equal(unexpected.isError, true);
+    const unexpectedText = unexpected.content[0]?.text ?? "";
+    assert.ok(!unexpectedText.includes("127.0.0.1"));
+    assert.ok(!unexpectedText.includes("internal-secret"));
+    const unexpectedJson = JSON.parse(unexpectedText) as {
+      error: { code: string; message: string };
+    };
+    assert.equal(unexpectedJson.error.code, "INTERNAL_ERROR");
+    assert.equal(unexpectedJson.error.message, "Unexpected tool execution error");
+
+    const apiError = toToolError(
+      new CommerceApiError(422, "DIETARY_RESTRICTION", "Dish is not veg"),
+    );
+    assert.equal(apiError.isError, true);
+    const apiJson = JSON.parse(apiError.content[0]?.text ?? "{}") as {
+      error: { code: string; message: string; statusCode: number };
+    };
+    assert.equal(apiJson.error.code, "DIETARY_RESTRICTION");
+    assert.equal(apiJson.error.message, "Dish is not veg");
+    assert.equal(apiJson.error.statusCode, 422);
   });
 });
