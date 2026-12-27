@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { loadEnv, resolveAgentApiBaseUrl, type ApiEnv } from "./config/env.js";
+import { loadEnv, resolveAgentApiBaseUrl, resolveMcpUrl, type ApiEnv } from "./config/env.js";
 import { resolveTestEnv } from "./test-helpers/test-env.js";
 
 const baseEnv: ApiEnv = {
@@ -136,6 +136,63 @@ describe("API Integration Test Database Safeguards", () => {
       assert.equal(
         resolveAgentApiBaseUrl({ API_BASE_URL: undefined, API_PORT: 4000 }, {}),
         "http://127.0.0.1:4000",
+      );
+    } finally {
+      process.env = prevEnv;
+    }
+  });
+
+  it("resolves MCP_URL across explicit config, Vercel production/preview hostnames, and local dev fallback", () => {
+    const prevEnv = { ...process.env };
+    try {
+      process.env.DATABASE_URL = "postgresql://postgres:postgres@localhost:5432/bitebridge";
+      process.env.JWT_SECRET = "a-very-strong-test-secret-that-is-32-chars-long";
+      delete process.env.MCP_URL;
+
+      const loadedWithoutMcpUrl = loadEnv();
+      assert.equal(loadedWithoutMcpUrl.MCP_URL, undefined);
+
+      // Local development fallback
+      assert.equal(resolveMcpUrl(loadedWithoutMcpUrl, {}), "http://127.0.0.1:4100/mcp");
+
+      // Empty string treated as unset
+      process.env.MCP_URL = "   ";
+      assert.equal(loadEnv().MCP_URL, undefined);
+
+      // Explicit MCP_URL with normalization (no duplicate /mcp, strips trailing slash)
+      assert.equal(
+        resolveMcpUrl({ MCP_URL: "https://custom-mcp.example.com/" }, { VERCEL_PROJECT_PRODUCTION_URL: "bitebridge.vercel.app" }),
+        "https://custom-mcp.example.com/mcp",
+      );
+      assert.equal(
+        resolveMcpUrl({ MCP_URL: "https://custom-mcp.example.com/mcp/" }, {}),
+        "https://custom-mcp.example.com/mcp",
+      );
+
+      // Vercel production hostname fallback
+      assert.equal(
+        resolveMcpUrl(
+          { MCP_URL: undefined },
+          {
+            VERCEL_ENV: "production",
+            VERCEL_PROJECT_PRODUCTION_URL: "bitebridge.vercel.app",
+            VERCEL_URL: "bitebridge-git-main.vercel.app",
+          },
+        ),
+        "https://bitebridge.vercel.app/mcp",
+      );
+
+      // Vercel preview hostname fallback prefers VERCEL_URL over VERCEL_PROJECT_PRODUCTION_URL
+      assert.equal(
+        resolveMcpUrl(
+          { MCP_URL: undefined },
+          {
+            VERCEL_ENV: "preview",
+            VERCEL_PROJECT_PRODUCTION_URL: "bitebridge.vercel.app",
+            VERCEL_URL: "https://bitebridge-preview-123.vercel.app/",
+          },
+        ),
+        "https://bitebridge-preview-123.vercel.app/mcp",
       );
     } finally {
       process.env = prevEnv;
