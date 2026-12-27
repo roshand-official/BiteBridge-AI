@@ -7,7 +7,7 @@ import { z } from "zod";
 import { AppError, errorHandler, notFoundHandler } from "./middleware/error-handler.js";
 
 const app = express();
-app.use(express.json());
+app.use(express.json({ limit: "1mb" }));
 
 app.post("/echo", (req, res) => {
   res.json({ ok: true, body: req.body });
@@ -28,6 +28,34 @@ app.get("/app-error", () => {
 app.post("/zod-error", (req, res) => {
   const parsed = z.object({ count: z.number().int() }).parse(req.body);
   res.json(parsed);
+});
+
+app.get("/prisma-p2002", () => {
+  throw Object.assign(
+    new Error("Unique constraint failed on users.email: postgresql://admin:secret@localhost:5432/db"),
+    { code: "P2002" },
+  );
+});
+
+app.get("/prisma-p2034", () => {
+  throw Object.assign(
+    new Error("Transaction write conflict on SELECT * FROM carts"),
+    { code: "P2034" },
+  );
+});
+
+app.get("/prisma-p1001", () => {
+  throw Object.assign(
+    new Error("Can't reach database server at postgresql://admin:secret@localhost:5432/bitebridge"),
+    { code: "P1001" },
+  );
+});
+
+app.get("/prisma-p2024", () => {
+  throw Object.assign(
+    new Error("Timed out fetching a new connection from the connection pool during SELECT 1"),
+    { code: "P2024" },
+  );
 });
 
 app.use(notFoundHandler);
@@ -121,5 +149,61 @@ describe("API Error Handler Middleware", () => {
     assert.equal(notFoundRes.status, 404);
     const notFoundBody = (await notFoundRes.json()) as { error: { code: string } };
     assert.equal(notFoundBody.error.code, "NOT_FOUND");
+  });
+
+  it("maps Prisma P2002 and P2034 to 409 without leaking SQL or credentials", async () => {
+    const p2002Res = await fetch(`${baseUrl}/prisma-p2002`);
+    assert.equal(p2002Res.status, 409);
+    const p2002Text = await p2002Res.text();
+    assert.ok(!p2002Text.includes("postgresql"));
+    assert.ok(!p2002Text.includes("secret"));
+    assert.equal(
+      (JSON.parse(p2002Text) as { error: { code: string } }).error.code,
+      "CONFLICT",
+    );
+
+    const p2034Res = await fetch(`${baseUrl}/prisma-p2034`);
+    assert.equal(p2034Res.status, 409);
+    const p2034Text = await p2034Res.text();
+    assert.ok(!p2034Text.includes("SELECT"));
+    assert.equal(
+      (JSON.parse(p2034Text) as { error: { code: string } }).error.code,
+      "CART_CONFLICT",
+    );
+  });
+
+  it("sanitizes database connectivity (P1001) and pool timeout (P2024) errors without exposing URLs or SQL", async () => {
+    for (const path of ["/prisma-p1001", "/prisma-p2024"]) {
+      const res = await fetch(`${baseUrl}${path}`);
+      assert.equal(res.status, 500);
+      const text = await res.text();
+      assert.ok(!text.includes("postgresql"));
+      assert.ok(!text.includes("secret"));
+      assert.ok(!text.includes("bitebridge"));
+      assert.ok(!text.includes("SELECT"));
+      assert.ok(!text.includes("at "));
+
+      const body = JSON.parse(text) as { error: { code: string; message: string } };
+      assert.equal(body.error.code, "INTERNAL_SERVER_ERROR");
+      assert.equal(body.error.message, "Internal server error");
+    }
+  });
+
+  it("handles oversized (> 1mb) JSON payloads safely without exposing stack traces", async () => {
+    // Current behavior: express.json({ limit: "1mb" }) emits PayloadTooLargeError (status 413),
+    // which errorHandler currently sanitizes as 500 INTERNAL_SERVER_ERROR without leaking details.
+    const oversizedPayload = JSON.stringify({ data: "x".repeat(1_100_000) });
+    const res = await fetch(`${baseUrl}/echo`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: oversizedPayload,
+    });
+    assert.equal(res.status, 500);
+    const text = await res.text();
+    assert.ok(!text.includes("PayloadTooLargeError"));
+    assert.ok(!text.includes("at "));
+    const body = JSON.parse(text) as { error: { code: string; message: string } };
+    assert.equal(body.error.code, "INTERNAL_SERVER_ERROR");
+    assert.equal(body.error.message, "Internal server error");
   });
 });

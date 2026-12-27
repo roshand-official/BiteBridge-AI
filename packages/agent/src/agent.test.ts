@@ -92,6 +92,71 @@ describe("BiteBridge Genie Agent (Unit)", () => {
     assert.equal(turn.engine, "deterministic_local_planner");
   });
 
+  it("falls back safely to deterministic planner on Gemini 429 rate limit, 503 outage, and invalid candidate schema", async () => {
+    const originalFetch = globalThis.fetch;
+    const fakeApiKey = "AIzaSy_FAKE_SECRET_KEY_FOR_TEST_12345";
+
+    const scenarios: Array<{
+      name: string;
+      responseFactory: () => Response;
+      expectedCode: string;
+    }> = [
+      {
+        name: "429 rate limit",
+        responseFactory: () =>
+          new Response(JSON.stringify({ error: { message: "Quota exceeded" } }), {
+            status: 429,
+            headers: { "Content-Type": "application/json" },
+          }),
+        expectedCode: "PROVIDER_API_ERROR",
+      },
+      {
+        name: "503 service unavailable",
+        responseFactory: () => new Response("Service Unavailable", { status: 503 }),
+        expectedCode: "PROVIDER_API_ERROR",
+      },
+      {
+        name: "invalid candidate schema",
+        responseFactory: () =>
+          new Response(JSON.stringify({ candidates: [] }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        expectedCode: "PROVIDER_MALFORMED_RESPONSE",
+      },
+    ];
+
+    try {
+      for (const scenario of scenarios) {
+        globalThis.fetch = async () => scenario.responseFactory();
+        const provider = new GeminiModelProvider({ apiKey: fakeApiKey });
+
+        await assert.rejects(
+          () => provider.generate({ systemInstruction: "s", userPrompt: "u" }),
+          (err: unknown) =>
+            err instanceof GenieProviderError && err.code === scenario.expectedCode,
+          `Expected ${scenario.expectedCode} for ${scenario.name}`,
+        );
+
+        const agent = new GenieAgent({
+          mcpUrl: "http://127.0.0.1:1/mcp",
+          token: "unused-token",
+          provider,
+        });
+
+        const turn = await agent.handleTurn("something nice");
+        assert.equal(turn.engine, "deterministic_local_planner", scenario.name);
+        assert.equal(turn.askedClarification, true, scenario.name);
+        assert.ok(!turn.reply.includes(fakeApiKey), `API key leaked in ${scenario.name}`);
+        assert.ok(!turn.reply.includes("429"), `Status leaked in ${scenario.name}`);
+        assert.ok(!turn.reply.includes("503"), `Status leaked in ${scenario.name}`);
+        assert.ok(!turn.reply.includes("Quota exceeded"), `Provider detail leaked in ${scenario.name}`);
+      }
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   it("reports MCP connection failures safely without claiming order placement", async () => {
     const agent = new GenieAgent({
       mcpUrl: "http://127.0.0.1:1/mcp",

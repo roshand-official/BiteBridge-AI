@@ -133,4 +133,38 @@ describe("apiClient", () => {
       name: "AbortError",
     });
   });
+
+  it("forwards AbortSignal on explicitly aborted requests, rethrows AbortError, and preserves stored auth token", async () => {
+    window.localStorage.setItem("bitebridge_auth_token", "jwt-keep-me");
+    try {
+      const controller = new AbortController();
+
+      const fetchMock = vi.fn().mockImplementation(
+        (_input: RequestInfo | URL, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            const sig = init?.signal;
+            if (sig?.aborted) {
+              reject(new DOMException("The operation was aborted.", "AbortError"));
+              return;
+            }
+            sig?.addEventListener("abort", () => {
+              reject(new DOMException("The operation was aborted.", "AbortError"));
+            });
+          }),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+
+      const pending = apiClient.getProfile("jwt-keep-me", controller.signal);
+      controller.abort();
+
+      await expect(pending).rejects.toMatchObject({
+        name: "AbortError",
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect((fetchMock.mock.calls[0]?.[1] as RequestInit).signal).toBe(controller.signal);
+      expect(window.localStorage.getItem("bitebridge_auth_token")).toBe("jwt-keep-me");
+    } finally {
+      window.localStorage.removeItem("bitebridge_auth_token");
+    }
+  });
 });
