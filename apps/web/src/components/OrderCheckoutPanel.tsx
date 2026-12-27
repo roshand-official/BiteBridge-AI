@@ -24,7 +24,7 @@ export function OrderCheckoutPanel({
   onOrderPlaced,
   onBackToBrowse,
 }: OrderCheckoutPanelProps): React.JSX.Element {
-  const { token, profile } = useAuth();
+  const { token, profile, logout } = useAuth();
 
   const [deliveryAddress, setDeliveryAddress] = useState<string>(
     profile?.address ?? profile?.city ?? "",
@@ -94,6 +94,10 @@ export function OrderCheckoutPanel({
         setSecondConfirmationId(hv.secondConfirmationId);
       } catch (error) {
         if (error instanceof ApiClientError) {
+          if (error.statusCode === 401) {
+            logout?.();
+            return;
+          }
           if (
             error.code === "CONFIRMATION_EXPIRED" ||
             error.code === "STALE_CONFIRMATION" ||
@@ -136,6 +140,10 @@ export function OrderCheckoutPanel({
       await onOrderPlaced(order);
     } catch (error) {
       if (error instanceof ApiClientError) {
+        if (error.statusCode === 401) {
+          logout?.();
+          return;
+        }
         if (
           error.code === "CONFIRMATION_EXPIRED" ||
           error.code === "STALE_CONFIRMATION" ||

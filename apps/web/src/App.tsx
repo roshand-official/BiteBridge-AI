@@ -17,7 +17,7 @@ import { RestaurantBrowser } from "./components/RestaurantBrowser.js";
 import { AuthProvider, useAuth } from "./context/AuthContext.js";
 
 function AppShell(): React.JSX.Element {
-  const { isAuthenticated, isRestoring, token, user, profile } = useAuth();
+  const { isAuthenticated, isRestoring, token, user, profile, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<ActiveTab>("browse");
 
   const [cart, setCart] = useState<CartResponse | null>(null);
@@ -54,6 +54,10 @@ function AppShell(): React.JSX.Element {
       } catch (error) {
         if (error instanceof DOMException && error.name === "AbortError") return;
         if (!signal?.aborted) {
+          if (error instanceof ApiClientError && error.statusCode === 401) {
+            logout();
+            return;
+          }
           setCartError(
             error instanceof ApiClientError ? error.message : "Unable to load your cart.",
           );
@@ -64,7 +68,7 @@ function AppShell(): React.JSX.Element {
         }
       }
     },
-    [token, isAuthenticated],
+    [token, isAuthenticated, logout],
   );
 
   useEffect(() => {
@@ -82,6 +86,10 @@ function AppShell(): React.JSX.Element {
       setCart(updated);
       return true;
     } catch (error) {
+      if (error instanceof ApiClientError && error.statusCode === 401) {
+        logout();
+        return false;
+      }
       setCartError(
         error instanceof ApiClientError ? error.message : "Could not add dish to cart.",
       );
@@ -99,6 +107,10 @@ function AppShell(): React.JSX.Element {
       const updated = await apiClient.updateCartItem(token, dishId, { quantity });
       setCart(updated);
     } catch (error) {
+      if (error instanceof ApiClientError && error.statusCode === 401) {
+        logout();
+        return;
+      }
       setCartError(
         error instanceof ApiClientError ? error.message : "Could not update item quantity.",
       );
@@ -115,6 +127,10 @@ function AppShell(): React.JSX.Element {
       const updated = await apiClient.removeCartItem(token, dishId);
       setCart(updated);
     } catch (error) {
+      if (error instanceof ApiClientError && error.statusCode === 401) {
+        logout();
+        return;
+      }
       setCartError(
         error instanceof ApiClientError ? error.message : "Could not remove item from cart.",
       );
@@ -123,18 +139,24 @@ function AppShell(): React.JSX.Element {
     }
   }
 
-  async function handleClearCart(): Promise<void> {
-    if (!token) return;
+  async function handleClearCart(): Promise<boolean> {
+    if (!token) return false;
     setClearingCart(true);
     setCartError(null);
     try {
       const updated = await apiClient.clearCart(token);
       setCart(updated);
       setOrderPreview(null);
+      return true;
     } catch (error) {
+      if (error instanceof ApiClientError && error.statusCode === 401) {
+        logout();
+        return false;
+      }
       setCartError(
         error instanceof ApiClientError ? error.message : "Could not clear your cart.",
       );
+      return false;
     } finally {
       setClearingCart(false);
     }
@@ -149,6 +171,10 @@ function AppShell(): React.JSX.Element {
       setPlacedOrder(null);
       setOrderPreview(preview);
     } catch (error) {
+      if (error instanceof ApiClientError && error.statusCode === 401) {
+        logout();
+        return;
+      }
       setCartError(
         error instanceof ApiClientError
           ? error.message

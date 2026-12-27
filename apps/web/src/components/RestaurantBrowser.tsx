@@ -26,7 +26,7 @@ interface RestaurantBrowserProps {
   cart: CartResponse | null;
   mutatingDishId: string | null;
   onAddToCart: (dishId: string, quantity: number) => Promise<boolean>;
-  onClearCart: () => Promise<void>;
+  onClearCart: () => Promise<boolean>;
 }
 
 function formatPriceBand(band: number): string {
@@ -45,7 +45,7 @@ export function RestaurantBrowser({
   onAddToCart,
   onClearCart,
 }: RestaurantBrowserProps): React.JSX.Element {
-  const { token, profile } = useAuth();
+  const { token, profile, logout } = useAuth();
 
   // Search filters
   const [city, setCity] = useState<string>(profile?.city ?? "");
@@ -110,6 +110,10 @@ export function RestaurantBrowser({
         setPagination(res.pagination);
       } catch (error) {
         if (error instanceof DOMException && error.name === "AbortError") return;
+        if (error instanceof ApiClientError && error.statusCode === 401) {
+          logout();
+          return;
+        }
         setRestaurantError(
           error instanceof ApiClientError
             ? error.message
@@ -121,7 +125,7 @@ export function RestaurantBrowser({
         }
       }
     },
-    [token, city, cuisine, searchName, minRating, priceBand, page],
+    [token, city, cuisine, searchName, minRating, priceBand, page, logout],
   );
 
   useEffect(() => {
@@ -168,6 +172,10 @@ export function RestaurantBrowser({
         setMenuPagination(res.pagination);
       } catch (error) {
         if (error instanceof DOMException && error.name === "AbortError") return;
+        if (error instanceof ApiClientError && error.statusCode === 401) {
+          logout();
+          return;
+        }
         setMenuError(
           error instanceof ApiClientError
             ? error.message
@@ -179,7 +187,7 @@ export function RestaurantBrowser({
         }
       }
     },
-    [token, dishQuery, vegTypeFilter, jainOnly, maxPriceFilter, maxSpiceFilter, menuPage, profile],
+    [token, dishQuery, vegTypeFilter, jainOnly, maxPriceFilter, maxSpiceFilter, menuPage, profile, logout],
   );
 
   useEffect(() => {
@@ -218,8 +226,11 @@ export function RestaurantBrowser({
   }
 
   async function handleClearAndAdd(dishId: string): Promise<void> {
-    await onClearCart();
+    const cleared = await onClearCart();
     setConflictDishId(null);
+    if (!cleared) {
+      return;
+    }
     await onAddToCart(dishId, 1);
   }
 

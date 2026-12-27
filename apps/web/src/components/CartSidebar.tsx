@@ -10,7 +10,7 @@ interface CartSidebarProps {
   errorMessage: string | null;
   onUpdateQuantity: (dishId: string, quantity: number) => Promise<void>;
   onRemoveItem: (dishId: string) => Promise<void>;
-  onClearCart: () => Promise<void>;
+  onClearCart: () => Promise<boolean | void>;
   onReviewOrder: () => Promise<void>;
   onDismissError: () => void;
 }

@@ -41,7 +41,7 @@ export function OrdersPage({
   onSelectOrderId,
   onBrowseRestaurants,
 }: OrdersPageProps): React.JSX.Element {
-  const { token } = useAuth();
+  const { token, logout } = useAuth();
 
   const [orders, setOrders] = useState<OrderResponse[]>([]);
   const [pagination, setPagination] = useState<PaginationMeta | null>(null);
@@ -71,6 +71,10 @@ export function OrdersPage({
         setPagination(res.pagination);
       } catch (error) {
         if (error instanceof DOMException && error.name === "AbortError") return;
+        if (error instanceof ApiClientError && error.statusCode === 401) {
+          logout();
+          return;
+        }
         setListError(
           error instanceof ApiClientError ? error.message : "Unable to load your orders.",
         );
@@ -80,7 +84,7 @@ export function OrdersPage({
         }
       }
     },
-    [token, page],
+    [token, page, logout],
   );
 
   useEffect(() => {
@@ -101,6 +105,10 @@ export function OrdersPage({
         setConfirmingCancel(false);
       } catch (error) {
         if (error instanceof DOMException && error.name === "AbortError") return;
+        if (error instanceof ApiClientError && error.statusCode === 401) {
+          logout();
+          return;
+        }
         setSelectedOrder(null);
         setDetailError(
           error instanceof ApiClientError ? error.message : "Unable to load order details.",
@@ -111,7 +119,7 @@ export function OrdersPage({
         }
       }
     },
-    [token],
+    [token, logout],
   );
 
   useEffect(() => {
@@ -158,6 +166,10 @@ export function OrdersPage({
       await fetchOrders();
     } catch (error) {
       if (error instanceof ApiClientError) {
+        if (error.statusCode === 401) {
+          logout();
+          return;
+        }
         setDetailError(error.message);
         if (
           error.code === "ORDER_ALREADY_CANCELLED" ||
