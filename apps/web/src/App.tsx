@@ -3,7 +3,6 @@ import type {
   CartResponse,
   OrderPreviewResponse,
   OrderResponse,
-  RestaurantSummary,
 } from "@bitebridge/shared";
 import { ApiClientError, apiClient } from "./api/client.js";
 import { AuthPage } from "./components/AuthPage.js";
@@ -31,7 +30,6 @@ function AppShell(): React.JSX.Element {
   const [previewLoading, setPreviewLoading] = useState<boolean>(false);
   const [placedOrder, setPlacedOrder] = useState<OrderResponse | null>(null);
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
-  const [selectedRestaurant, setSelectedRestaurant] = useState<RestaurantSummary | null>(null);
 
   useEffect(() => {
     setActiveTab("browse");
@@ -39,7 +37,6 @@ function AppShell(): React.JSX.Element {
     setOrderPreview(null);
     setPlacedOrder(null);
     setSelectedOrderId(null);
-    setSelectedRestaurant(null);
   }, [isAuthenticated, user?.id]);
 
   const loadCart = useCallback(
@@ -220,8 +217,6 @@ function AppShell(): React.JSX.Element {
           />
         ) : activeTab === "workspace" ? (
           <GenieWorkspace
-            cart={cart}
-            selectedRestaurant={selectedRestaurant}
             onSyncCart={loadCart}
             onTrackOrder={(orderId) => {
               setSelectedOrderId(orderId);
@@ -261,7 +256,6 @@ function AppShell(): React.JSX.Element {
               mutatingDishId={mutatingDishId}
               onAddToCart={handleAddToCart}
               onClearCart={handleClearCart}
-              onSelectRestaurant={setSelectedRestaurant}
             />
             <CartSidebar
               cart={cart}
