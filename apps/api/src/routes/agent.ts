@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { GenieAgent } from "@bitebridge/agent";
+import { GenieAgent, type GenieAgentOptions } from "@bitebridge/agent";
 import type { PrismaClient } from "@bitebridge/db";
 import {
   AgentChatRequestSchema,
@@ -34,15 +34,29 @@ function buildProfileSignature(
   });
 }
 
+export interface AgentRouterOptions {
+  reaperIntervalMs?: number;
+  createAgent?: (options: GenieAgentOptions) => GenieAgent;
+}
+
+export type AgentRouter = Router & {
+  dispose: () => Promise<void>;
+  getSessionCount: () => number;
+};
+
 export function createAgentRouter(
   env: ApiEnv,
   prisma: PrismaClient,
   limiters?: Pick<ApiRateLimiters, "agentIp" | "agentUser">,
-): Router {
-  const router = Router();
+  options?: AgentRouterOptions,
+): AgentRouter {
+  const router = Router() as AgentRouter;
   const authenticate = createAuthenticateMiddleware(env);
   const sessions = new Map<string, AgentSessionEntry>();
   const userLocks = new Map<string, Promise<void>>();
+  const createAgent = options?.createAgent ?? ((opts: GenieAgentOptions) => new GenieAgent(opts));
+  let disposed = false;
+  let reaping = false;
 
   async function withUserLock<T>(userId: string, task: () => Promise<T>): Promise<T> {
     const previous = userLocks.get(userId) ?? Promise.resolve();
@@ -64,17 +78,49 @@ export function createAgentRouter(
     }
   }
 
-  async function pruneExpiredSessions(now: number, activeUserId: string): Promise<void> {
-    for (const [uid, entry] of sessions.entries()) {
-      if (uid === activeUserId || userLocks.has(uid)) {
-        continue;
+  async function reapExpiredSessions(): Promise<void> {
+    if (disposed || reaping) {
+      return;
+    }
+    reaping = true;
+    try {
+      const candidateIds = Array.from(sessions.keys());
+      for (const uid of candidateIds) {
+        if (disposed) {
+          break;
+        }
+        if (userLocks.has(uid)) {
+          continue;
+        }
+        const candidate = sessions.get(uid);
+        if (!candidate || Date.now() - candidate.lastAccessAt <= env.AGENT_SESSION_TTL_MS) {
+          continue;
+        }
+
+        await withUserLock(uid, async () => {
+          const current = sessions.get(uid);
+          if (!current || current !== candidate) {
+            return;
+          }
+          if (Date.now() - current.lastAccessAt <= env.AGENT_SESSION_TTL_MS) {
+            return;
+          }
+          sessions.delete(uid);
+          await current.agent.close().catch(() => {});
+        });
       }
-      if (now - entry.lastAccessAt > env.AGENT_SESSION_TTL_MS) {
-        sessions.delete(uid);
-        await entry.agent.close().catch(() => {});
-      }
+    } finally {
+      reaping = false;
     }
   }
+
+  const reaperIntervalMs =
+    options?.reaperIntervalMs ??
+    Math.min(60_000, Math.max(100, Math.floor(env.AGENT_SESSION_TTL_MS / 2)));
+  const reaperTimer = setInterval(() => {
+    void reapExpiredSessions();
+  }, reaperIntervalMs);
+  reaperTimer.unref();
 
   async function getOrCreateSession(
     userId: string,
@@ -82,12 +128,11 @@ export function createAgentRouter(
     profile: Pick<UserProfileResponse, "city" | "diet" | "allergens" | "budget">,
   ): Promise<GenieAgent> {
     const now = Date.now();
-    await pruneExpiredSessions(now, userId);
-
     const signature = buildProfileSignature(profile);
     const existing = sessions.get(userId);
     if (existing) {
-      if (existing.token === token && existing.profileSignature === signature) {
+      const isExpired = now - existing.lastAccessAt > env.AGENT_SESSION_TTL_MS;
+      if (!isExpired && existing.token === token && existing.profileSignature === signature) {
         existing.lastAccessAt = now;
         return existing.agent;
       }
@@ -95,7 +140,7 @@ export function createAgentRouter(
       await existing.agent.close().catch(() => {});
     }
 
-    const agent = new GenieAgent({
+    const agent = createAgent({
       mcpUrl: env.MCP_URL,
       apiBaseUrl: `http://127.0.0.1:${env.API_PORT}`,
       token,
@@ -124,6 +169,9 @@ export function createAgentRouter(
         const { message } = req.body as AgentChatRequest;
 
         const response = await withUserLock(userId, async (): Promise<AgentChatResponse> => {
+          if (disposed) {
+            throw new AppError(503, "SERVICE_UNAVAILABLE", "Agent service is shutting down");
+          }
           const profileRecord = await prisma.userProfile.findUnique({
             where: { userId },
           });
@@ -140,6 +188,11 @@ export function createAgentRouter(
             allergens: profile.allergens,
             budget: profile.budget,
           });
+
+          const activeEntry = sessions.get(userId);
+          if (activeEntry && activeEntry.agent === agent) {
+            activeEntry.lastAccessAt = Date.now();
+          }
 
           return {
             reply: turn.reply,
@@ -177,6 +230,29 @@ export function createAgentRouter(
       next(error);
     }
   });
+
+  router.getSessionCount = (): number => sessions.size;
+
+  router.dispose = async (): Promise<void> => {
+    disposed = true;
+    clearInterval(reaperTimer);
+
+    const trackedUserIds = new Set<string>([
+      ...sessions.keys(),
+      ...userLocks.keys(),
+    ]);
+    await Promise.all(
+      Array.from(trackedUserIds).map((uid) =>
+        withUserLock(uid, async () => {
+          const entry = sessions.get(uid);
+          if (entry) {
+            sessions.delete(uid);
+            await entry.agent.close().catch(() => {});
+          }
+        }),
+      ),
+    );
+  };
 
   return router;
 }

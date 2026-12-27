@@ -6,6 +6,7 @@ import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { GenieAgent } from "@bitebridge/agent";
 import { createPrismaClient } from "@bitebridge/db";
 import { createApp } from "./app.js";
 import { loadEnv, type ApiEnv } from "./config/env.js";
@@ -377,5 +378,343 @@ describe("BiteBridge Commerce API — Authenticated Genie Agent Routes", () => {
     };
     assert.equal(mumbaiBody.requiresConfirmation, true);
     assert.ok(mumbaiBody.reply.includes("(Mumbai)"));
+  });
+
+  it("automatically reaps idle sessions without another chat request and closes GenieAgent transport", async () => {
+    const user = await registerUser({ prefix: "reaperidle", diet: "veg", city: "Bengaluru" });
+    let closeCalls = 0;
+
+    const reaperApp = createApp(
+      { ...env, AGENT_SESSION_TTL_MS: 80 },
+      prisma,
+      {
+        agent: {
+          reaperIntervalMs: 25,
+          createAgent: () =>
+            ({
+              handleTurn: async () => ({
+                reply: "Ok",
+                askedClarification: false,
+                requiresConfirmation: false,
+                requiresSecondConfirmation: false,
+                toolCalls: [],
+                engine: "deterministic_local_planner" as const,
+                usage: null,
+              }),
+              close: async () => {
+                closeCalls += 1;
+              },
+            }) as unknown as GenieAgent,
+        },
+      },
+    );
+
+    let reaperServer: Server;
+    const reaperBaseUrl = await new Promise<string>((resolve) => {
+      reaperServer = reaperApp.listen(0, () => {
+        const addr = reaperServer.address() as AddressInfo;
+        resolve(`http://127.0.0.1:${addr.port}`);
+      });
+    });
+
+    try {
+      const chatRes = await fetch(`${reaperBaseUrl}/agent/chat`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${user.token}`,
+        },
+        body: JSON.stringify({ message: "hello" }),
+      });
+      assert.equal(chatRes.status, 200);
+      assert.equal(closeCalls, 0);
+
+      // Wait past TTL + reaper ticks with NO other user making a request
+      await new Promise((r) => setTimeout(r, 200));
+      assert.equal(closeCalls, 1);
+    } finally {
+      await (reaperApp.locals.dispose as (() => Promise<void>) | undefined)?.();
+      await new Promise<void>((resolve, reject) => {
+        reaperServer!.close((err) => (err ? reject(err) : resolve()));
+        reaperServer!.closeAllConnections?.();
+      });
+    }
+  });
+
+  it("does not reap an active session while handleTurn is processing and disposes all sessions on shutdown", async () => {
+    const userA = await registerUser({ prefix: "reaperbusyA", diet: "veg", city: "Bengaluru" });
+    const userB = await registerUser({ prefix: "reaperbusyB", diet: "veg", city: "Mumbai" });
+
+    let closeCalls = 0;
+    let releaseTurn!: () => void;
+    const turnGate = new Promise<void>((resolve) => {
+      releaseTurn = resolve;
+    });
+    let blockFirstTurn = true;
+
+    const lifecycleApp = createApp(
+      { ...env, AGENT_SESSION_TTL_MS: 40 },
+      prisma,
+      {
+        agent: {
+          reaperIntervalMs: 15,
+          createAgent: () =>
+            ({
+              handleTurn: async () => {
+                if (blockFirstTurn) {
+                  blockFirstTurn = false;
+                  await turnGate;
+                }
+                return {
+                  reply: "Done",
+                  askedClarification: false,
+                  requiresConfirmation: false,
+                  requiresSecondConfirmation: false,
+                  toolCalls: [],
+                  engine: "deterministic_local_planner" as const,
+                  usage: null,
+                };
+              },
+              close: async () => {
+                closeCalls += 1;
+              },
+            }) as unknown as GenieAgent,
+        },
+      },
+    );
+
+    let lifecycleServer: Server;
+    const lifecycleBaseUrl = await new Promise<string>((resolve) => {
+      lifecycleServer = lifecycleApp.listen(0, () => {
+        const addr = lifecycleServer.address() as AddressInfo;
+        resolve(`http://127.0.0.1:${addr.port}`);
+      });
+    });
+
+    try {
+      // Start slow in-flight turn for User A
+      const pendingChat = fetch(`${lifecycleBaseUrl}/agent/chat`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${userA.token}`,
+        },
+        body: JSON.stringify({ message: "hello" }),
+      });
+
+      // Wait longer than AGENT_SESSION_TTL_MS while turn is still active
+      await new Promise((r) => setTimeout(r, 120));
+      assert.equal(closeCalls, 0);
+
+      releaseTurn();
+      const completedRes = await pendingChat;
+      assert.equal(completedRes.status, 200);
+      assert.equal(closeCalls, 0);
+
+      // Start second user session (large enough TTL or immediate dispose before expiry)
+      const bRes = await fetch(`${lifecycleBaseUrl}/agent/chat`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${userB.token}`,
+        },
+        body: JSON.stringify({ message: "hello" }),
+      });
+      assert.equal(bRes.status, 200);
+
+      // Explicit dispose stops interval and closes all remaining sessions
+      await (lifecycleApp.locals.dispose as (() => Promise<void>) | undefined)?.();
+      assert.ok(closeCalls >= 1);
+      const countAfterDispose = closeCalls;
+
+      // Subsequent chat after dispose returns 503 SERVICE_UNAVAILABLE
+      const afterDispose = await fetch(`${lifecycleBaseUrl}/agent/chat`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${userB.token}`,
+        },
+        body: JSON.stringify({ message: "hello" }),
+      });
+      assert.equal(afterDispose.status, 503);
+      assert.equal(closeCalls, countAfterDispose);
+    } finally {
+      releaseTurn();
+      await (lifecycleApp.locals.dispose as (() => Promise<void>) | undefined)?.();
+      await new Promise<void>((resolve, reject) => {
+        lifecycleServer!.close((err) => (err ? reject(err) : resolve()));
+        lifecycleServer!.closeAllConnections?.();
+      });
+    }
+  });
+
+  it("waits for an in-flight request holding userLocks before session creation during dispose()", async () => {
+    const user = await registerUser({ prefix: "disposelock", diet: "veg", city: "Bengaluru" });
+    let closeCalls = 0;
+    let disposeResolved = false;
+
+    let markEnteredLock!: () => void;
+    const enteredLock = new Promise<void>((resolve) => {
+      markEnteredLock = resolve;
+    });
+
+    let releaseProfileLookup!: () => void;
+    const profileGate = new Promise<void>((resolve) => {
+      releaseProfileLookup = resolve;
+    });
+
+    const delayedPrisma = {
+      userProfile: {
+        findUnique: async (args: Parameters<typeof prisma.userProfile.findUnique>[0]) => {
+          markEnteredLock();
+          await profileGate;
+          return prisma.userProfile.findUnique(args);
+        },
+      },
+    } as unknown as typeof prisma;
+
+    const raceApp = createApp(env, delayedPrisma, {
+      agent: {
+        reaperIntervalMs: 50,
+        createAgent: () =>
+          ({
+            handleTurn: async () => ({
+              reply: "Done",
+              askedClarification: false,
+              requiresConfirmation: false,
+              requiresSecondConfirmation: false,
+              toolCalls: [],
+              engine: "deterministic_local_planner" as const,
+              usage: null,
+            }),
+            close: async () => {
+              closeCalls += 1;
+            },
+          }) as unknown as GenieAgent,
+      },
+    });
+
+    let raceServer: Server;
+    const raceBaseUrl = await new Promise<string>((resolve) => {
+      raceServer = raceApp.listen(0, () => {
+        const addr = raceServer.address() as AddressInfo;
+        resolve(`http://127.0.0.1:${addr.port}`);
+      });
+    });
+
+    try {
+      const chatPromise = fetch(`${raceBaseUrl}/agent/chat`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${user.token}`,
+        },
+        body: JSON.stringify({ message: "hello" }),
+      });
+
+      // Wait until the request holds userLocks but has NOT created a session yet
+      await enteredLock;
+
+      const disposeFn = raceApp.locals.dispose as () => Promise<void>;
+      const disposePromise = disposeFn().then(() => {
+        disposeResolved = true;
+      });
+
+      // Give microtasks a turn; dispose() must still be waiting on the user lock
+      await new Promise((r) => setTimeout(r, 40));
+      assert.equal(disposeResolved, false);
+      assert.equal(closeCalls, 0);
+
+      releaseProfileLookup();
+      const chatRes = await chatPromise;
+      assert.equal(chatRes.status, 200);
+
+      await disposePromise;
+      assert.equal(disposeResolved, true);
+      assert.equal(closeCalls, 1);
+    } finally {
+      releaseProfileLookup();
+      await (raceApp.locals.dispose as (() => Promise<void>) | undefined)?.();
+      await new Promise<void>((resolve, reject) => {
+        raceServer!.close((err) => (err ? reject(err) : resolve()));
+        raceServer!.closeAllConnections?.();
+      });
+    }
+  });
+
+  it("replaces an expired session inside getOrCreateSession() when a new chat arrives before the reaper ticks", async () => {
+    const user = await registerUser({ prefix: "reaperbeforetick", diet: "veg", city: "Bengaluru" });
+    let createCalls = 0;
+    let closeCalls = 0;
+
+    const appBeforeTick = createApp(
+      { ...env, AGENT_SESSION_TTL_MS: 50 },
+      prisma,
+      {
+        agent: {
+          reaperIntervalMs: 60_000,
+          createAgent: () => {
+            createCalls += 1;
+            return {
+              handleTurn: async () => ({
+                reply: "Ok",
+                askedClarification: false,
+                requiresConfirmation: false,
+                requiresSecondConfirmation: false,
+                toolCalls: [],
+                engine: "deterministic_local_planner" as const,
+                usage: null,
+              }),
+              close: async () => {
+                closeCalls += 1;
+              },
+            } as unknown as GenieAgent;
+          },
+        },
+      },
+    );
+
+    let tickServer: Server;
+    const tickBaseUrl = await new Promise<string>((resolve) => {
+      tickServer = appBeforeTick.listen(0, () => {
+        const addr = tickServer.address() as AddressInfo;
+        resolve(`http://127.0.0.1:${addr.port}`);
+      });
+    });
+
+    try {
+      const r1 = await fetch(`${tickBaseUrl}/agent/chat`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${user.token}`,
+        },
+        body: JSON.stringify({ message: "hello" }),
+      });
+      assert.equal(r1.status, 200);
+      assert.equal(createCalls, 1);
+      assert.equal(closeCalls, 0);
+
+      // Wait past TTL (50ms) while reaperIntervalMs (60_000ms) has not fired
+      await new Promise((r) => setTimeout(r, 90));
+
+      const r2 = await fetch(`${tickBaseUrl}/agent/chat`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${user.token}`,
+        },
+        body: JSON.stringify({ message: "hello again" }),
+      });
+      assert.equal(r2.status, 200);
+      assert.equal(closeCalls, 1);
+      assert.equal(createCalls, 2);
+    } finally {
+      await (appBeforeTick.locals.dispose as (() => Promise<void>) | undefined)?.();
+      await new Promise<void>((resolve, reject) => {
+        tickServer!.close((err) => (err ? reject(err) : resolve()));
+        tickServer!.closeAllConnections?.();
+      });
+    }
   });
 });

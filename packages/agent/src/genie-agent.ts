@@ -435,6 +435,16 @@ export class GenieAgent {
         }
 
         const cartBefore = await this.callMcpTool("view_cart", {}, toolCalls);
+        if (cartBefore.isError) {
+          return finish({
+            reply:
+              "I could not check your cart right now, so I did not update any item quantities. Please try again.",
+            askedClarification: false,
+            requiresConfirmation: false,
+            requiresSecondConfirmation: false,
+          });
+        }
+
         const existingItem = ((cartBefore.data.items ?? []) as Array<{
           dishId: string;
           quantity: number;
@@ -442,6 +452,15 @@ export class GenieAgent {
 
         const currentQty = existingItem?.quantity ?? 0;
         const delta = intent.quantity - currentQty;
+
+        if (delta === 0) {
+          return finish({
+            reply: `Your cart already has ${currentQty}x ${this.state.lastDishName ?? "that dish"}.`,
+            askedClarification: false,
+            requiresConfirmation: false,
+            requiresSecondConfirmation: false,
+          });
+        }
 
         if (delta > 0) {
           const added = await this.callMcpTool(
@@ -453,6 +472,27 @@ export class GenieAgent {
             const err = added.data.error as { message?: string } | undefined;
             return finish({
               reply: `Could not update quantity: ${err?.message ?? "Cart restriction triggered."}`,
+              askedClarification: false,
+              requiresConfirmation: false,
+              requiresSecondConfirmation: false,
+            });
+          }
+        } else {
+          const patchRes = await fetch(
+            `${this.apiBaseUrl}/cart/items/${encodeURIComponent(this.state.lastDishId)}`,
+            {
+              method: "PATCH",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${this.token}`,
+              },
+              body: JSON.stringify({ quantity: intent.quantity }),
+            },
+          );
+          if (!patchRes.ok) {
+            return finish({
+              reply:
+                "I couldn't update that quantity right now. Your cart was not changed. Please try again.",
               askedClarification: false,
               requiresConfirmation: false,
               requiresSecondConfirmation: false,

@@ -234,4 +234,190 @@ describe("BiteBridge Genie Agent (Real MCP + API Integration)", () => {
       await agent.close();
     }
   });
+
+  it("handles quantity increase (1 -> 2), decrease (3 -> 1), unchanged quantity (delta === 0), and PATCH failures safely", async () => {
+    const incToken = await provisionToken({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+      budget: 2000,
+    });
+    const incAgent = new GenieAgent({ mcpUrl, apiBaseUrl, token: incToken, userCity: "Bengaluru" });
+
+    try {
+      const i1 = await incAgent.handleTurn("order 1 dosa in Bengaluru");
+      assert.equal(i1.requiresConfirmation, true);
+      assert.ok(i1.reply.includes("1x "));
+
+      const i2 = await incAgent.handleTurn("make it 2");
+      assert.equal(i2.requiresConfirmation, true);
+      assert.equal(i2.placedOrderId, undefined);
+      assert.ok(i2.reply.includes("2x "));
+      assert.ok(i2.toolCalls.includes("view_cart"));
+      assert.ok(i2.toolCalls.includes("add_to_cart"));
+      assert.ok(i2.toolCalls.includes("preview_order"));
+    } finally {
+      await incAgent.close();
+    }
+
+    const token = await provisionToken({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+      budget: 2000,
+    });
+    const agent = new GenieAgent({ mcpUrl, apiBaseUrl, token, userCity: "Bengaluru" });
+
+    try {
+      const t1 = await agent.handleTurn("order 3 dosa in Bengaluru");
+      assert.equal(t1.requiresConfirmation, true);
+      assert.ok(t1.reply.includes("3x "));
+
+      // Decrease quantity from 3 to 1 via PATCH /cart/items/:dishId
+      const t2 = await agent.handleTurn("make it 1");
+      assert.equal(t2.requiresConfirmation, true);
+      assert.equal(t2.placedOrderId, undefined);
+      assert.ok(t2.reply.includes("1x "));
+      assert.equal(t2.reply.includes("3x "), false);
+      assert.ok(t2.toolCalls.includes("view_cart"));
+      assert.ok(t2.toolCalls.includes("preview_order"));
+      assert.equal(t2.toolCalls.includes("add_to_cart"), false);
+
+      // Unchanged quantity (delta === 0) does not mutate cart or regenerate preview
+      const t3 = await agent.handleTurn("make it 1");
+      assert.equal(t3.requiresConfirmation, false);
+      assert.equal(t3.placedOrderId, undefined);
+      assert.match(t3.reply, /already has 1x/i);
+      assert.deepEqual(t3.toolCalls, ["view_cart"]);
+    } finally {
+      await agent.close();
+    }
+
+    // PATCH failure does not expose raw error text, claim success, or generate a preview
+    const recordedRequests: Array<{ method?: string; url?: string }> = [];
+    const failingPatchServer = (await import("node:http")).createServer((req, res) => {
+      recordedRequests.push({ method: req.method, url: req.url });
+      res.writeHead(422, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          error: { code: "CART_ERROR", message: "Simulated PATCH rejection" },
+        }),
+      );
+    });
+    const patchPort = await new Promise<number>((resolve) => {
+      failingPatchServer.listen(0, "127.0.0.1", () => {
+        const addr = failingPatchServer.address() as { port: number };
+        resolve(addr.port);
+      });
+    });
+
+    const patchToken = await provisionToken({
+      diet: "veg",
+      allergens: [],
+      city: "Bengaluru",
+      budget: 2000,
+    });
+    const failingAgent = new GenieAgent({
+      mcpUrl,
+      apiBaseUrl: `http://127.0.0.1:${patchPort}`,
+      token: patchToken,
+      userCity: "Bengaluru",
+    });
+
+    try {
+      const initTurn = await failingAgent.handleTurn("order 3 dosa in Bengaluru");
+      assert.equal(initTurn.requiresConfirmation, true);
+
+      const failTurn = await failingAgent.handleTurn("make it 1");
+      assert.equal(failTurn.requiresConfirmation, false);
+      assert.equal(failTurn.placedOrderId, undefined);
+      assert.match(failTurn.reply, /couldn't update that quantity/i);
+      assert.ok(!failTurn.reply.includes("Simulated PATCH rejection"));
+      assert.equal(recordedRequests.length, 1);
+      assert.equal(recordedRequests[0]?.method, "PATCH");
+      assert.match(recordedRequests[0]?.url ?? "", /^\/cart\/items\//);
+      assert.deepEqual(failTurn.toolCalls, ["view_cart"]);
+    } finally {
+      await failingAgent.close();
+      await new Promise<void>((resolve) => failingPatchServer.close(() => resolve()));
+    }
+  });
+
+  it("stops immediately when view_cart fails during adjust_quantity without calling add_to_cart or preview_order", async () => {
+    const toolCallsSeen: string[] = [];
+    const mockMcpServer = (await import("node:http")).createServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk as Buffer);
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as {
+        id?: number;
+        method?: string;
+        params?: { name?: string };
+      };
+
+      res.writeHead(200, { "Content-Type": "application/json" });
+      if (body.method === "initialize") {
+        res.end(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: body.id,
+            result: {
+              protocolVersion: "2024-11-05",
+              capabilities: { tools: {} },
+              serverInfo: { name: "mock-mcp", version: "0.1.0" },
+            },
+          }),
+        );
+        return;
+      }
+      if (body.method === "tools/call") {
+        const toolName = body.params?.name ?? "";
+        toolCallsSeen.push(toolName);
+        if (toolName === "view_cart") {
+          res.end(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: body.id,
+              result: {
+                isError: true,
+                content: [{ type: "text", text: JSON.stringify({ error: { message: "Cart DB down" } }) }],
+              },
+            }),
+          );
+          return;
+        }
+      }
+      res.end(JSON.stringify({ jsonrpc: "2.0", id: body.id, result: {} }));
+    });
+
+    const mockPort = await new Promise<number>((resolve) => {
+      mockMcpServer.listen(0, "127.0.0.1", () => {
+        resolve((mockMcpServer.address() as { port: number }).port);
+      });
+    });
+
+    const agent = new GenieAgent({
+      mcpUrl: `http://127.0.0.1:${mockPort}/mcp`,
+      apiBaseUrl: "http://127.0.0.1:1",
+      token: "unused-token",
+      userCity: "Bengaluru",
+    });
+
+    try {
+      // Seed dish context via private state for isolated adjust_quantity unit test
+      (agent as unknown as { state: { lastDishId: string; lastDishName: string } }).state.lastDishId =
+        "D001";
+      (agent as unknown as { state: { lastDishId: string; lastDishName: string } }).state.lastDishName =
+        "Masala Dosa";
+
+      const turn = await agent.handleTurn("make it 2");
+      assert.equal(turn.requiresConfirmation, false);
+      assert.equal(turn.placedOrderId, undefined);
+      assert.match(turn.reply, /could not check your cart/i);
+      assert.deepEqual(toolCallsSeen, ["view_cart"]);
+      assert.deepEqual(turn.toolCalls, ["view_cart"]);
+    } finally {
+      await agent.close();
+      await new Promise<void>((resolve) => mockMcpServer.close(() => resolve()));
+    }
+  });
 });

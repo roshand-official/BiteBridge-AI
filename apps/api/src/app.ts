@@ -8,7 +8,10 @@ import {
   createRateLimiters,
   type RateLimitConfigOverrides,
 } from "./middleware/rate-limit.js";
-import { createAgentRouter } from "./routes/agent.js";
+import {
+  createAgentRouter,
+  type AgentRouterOptions,
+} from "./routes/agent.js";
 import { createAuthRouter } from "./routes/auth.js";
 import { createCartRouter } from "./routes/cart.js";
 import { createEvalRouter } from "./routes/eval.js";
@@ -19,6 +22,7 @@ import { createRestaurantsRouter } from "./routes/restaurants.js";
 
 export interface CreateAppOptions {
   rateLimits?: RateLimitConfigOverrides;
+  agent?: AgentRouterOptions;
 }
 
 export function createApp(
@@ -46,9 +50,12 @@ export function createApp(
   );
   app.use(express.json({ limit: "1mb" }));
 
+  const agentRouter = createAgentRouter(env, prisma, limiters, options?.agent);
+  app.locals.dispose = () => agentRouter.dispose();
+
   app.use(createHealthRouter(env));
   app.use(createAuthRouter(env, prisma, limiters));
-  app.use(createAgentRouter(env, prisma, limiters));
+  app.use(agentRouter);
   app.use(createEvalRouter(env, prisma, limiters));
   app.use(createProfileRouter(env, prisma));
   app.use(createRestaurantsRouter(env, prisma));
