@@ -27,3 +27,7 @@ Thumbs.db
 packages/db/src/generated/
 
 twiggy_genie_v1.zip
+
+# Playwright E2E artifacts
+playwright-report/
+test-results/
