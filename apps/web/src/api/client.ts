@@ -6,6 +6,8 @@ import type {
   ConfirmHighValueOrderRequest,
   ConfirmHighValueOrderResponse,
   LoginRequest,
+  OrderHistoryQuery,
+  OrderHistoryResponse,
   OrderPreviewResponse,
   OrderResponse,
   PlaceOrderRequest,
@@ -277,6 +279,49 @@ export const apiClient = {
       method: "POST",
       token,
       body: payload,
+      signal,
+    });
+  },
+
+  listOrders(
+    token: string,
+    query: Partial<OrderHistoryQuery> = {},
+    signal?: AbortSignal,
+  ): Promise<OrderHistoryResponse> {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) {
+      if (value !== undefined) {
+        params.set(key, String(value));
+      }
+    }
+    const qs = params.toString();
+    return requestJson<OrderHistoryResponse>(`/orders${qs ? `?${qs}` : ""}`, {
+      method: "GET",
+      token,
+      signal,
+    });
+  },
+
+  trackOrder(
+    token: string,
+    orderId: string,
+    signal?: AbortSignal,
+  ): Promise<OrderResponse> {
+    return requestJson<OrderResponse>(`/orders/${encodeURIComponent(orderId)}`, {
+      method: "GET",
+      token,
+      signal,
+    });
+  },
+
+  cancelOrder(
+    token: string,
+    orderId: string,
+    signal?: AbortSignal,
+  ): Promise<OrderResponse> {
+    return requestJson<OrderResponse>(`/orders/${encodeURIComponent(orderId)}/cancel`, {
+      method: "POST",
+      token,
       signal,
     });
   },

@@ -10,6 +10,7 @@ import { CartSidebar } from "./components/CartSidebar.js";
 import { Header, type ActiveTab } from "./components/Header.js";
 import { OrderCheckoutPanel } from "./components/OrderCheckoutPanel.js";
 import { OrderSuccessCard } from "./components/OrderSuccessCard.js";
+import { OrdersPage } from "./components/OrdersPage.js";
 import { ProfileSettings } from "./components/ProfileSettings.js";
 import { RestaurantBrowser } from "./components/RestaurantBrowser.js";
 import { AuthProvider, useAuth } from "./context/AuthContext.js";
@@ -27,12 +28,14 @@ function AppShell(): React.JSX.Element {
   const [orderPreview, setOrderPreview] = useState<OrderPreviewResponse | null>(null);
   const [previewLoading, setPreviewLoading] = useState<boolean>(false);
   const [placedOrder, setPlacedOrder] = useState<OrderResponse | null>(null);
+  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
 
   useEffect(() => {
     setActiveTab("browse");
     setCartError(null);
     setOrderPreview(null);
     setPlacedOrder(null);
+    setSelectedOrderId(null);
   }, [isAuthenticated, user?.id]);
 
   const loadCart = useCallback(
@@ -179,6 +182,12 @@ function AppShell(): React.JSX.Element {
           <AuthPage />
         ) : activeTab === "profile" ? (
           <ProfileSettings />
+        ) : activeTab === "orders" ? (
+          <OrdersPage
+            selectedOrderId={selectedOrderId}
+            onSelectOrderId={setSelectedOrderId}
+            onBrowseRestaurants={() => setActiveTab("browse")}
+          />
         ) : activeTab === "workspace" ? (
           <div className="workspace-stack">
             <section className="card hero-card">
@@ -221,6 +230,11 @@ function AppShell(): React.JSX.Element {
         ) : placedOrder ? (
           <OrderSuccessCard
             order={placedOrder}
+            onTrackOrder={(orderId) => {
+              setPlacedOrder(null);
+              setSelectedOrderId(orderId);
+              setActiveTab("orders");
+            }}
             onBrowseAgain={() => {
               setPlacedOrder(null);
               setActiveTab("browse");

@@ -834,4 +834,60 @@ describe("BiteBridge Commerce API — Order Preview, Confirmation & Placement", 
     const normalPlace = await placeOrder(hvUser.token, normalPrev.confirmationId);
     assert.equal(normalPlace.status, 201);
   });
+
+  it("lists authenticated user's order history with pagination, descending order, validation, and user isolation", async () => {
+    const noAuth = await fetch(`${baseUrl}/orders`);
+    assert.equal(noAuth.status, 401);
+
+    const userA = await registerUser({ prefix: "histA", diet: "veg", budget: 1000 });
+    const userB = await registerUser({ prefix: "histB", diet: "veg", budget: 1000 });
+
+    // Place 2 orders for userA and 1 for userB
+    assert.equal((await addCartItem(userA.token, dishIds.vegJain, 1)).status, 200);
+    const p1 = (await (await previewOrder(userA.token)).json()) as { confirmationId: string };
+    const o1 = (await (await placeOrder(userA.token, p1.confirmationId)).json()) as { id: string };
+
+    assert.equal((await addCartItem(userA.token, dishIds.vegSecond, 1)).status, 200);
+    const p2 = (await (await previewOrder(userA.token)).json()) as { confirmationId: string };
+    const o2 = (await (await placeOrder(userA.token, p2.confirmationId)).json()) as { id: string };
+
+    assert.equal((await addCartItem(userB.token, dishIds.vegJain, 1)).status, 200);
+    const pb = (await (await previewOrder(userB.token)).json()) as { confirmationId: string };
+    const ob = (await (await placeOrder(userB.token, pb.confirmationId)).json()) as { id: string };
+
+    // Invalid pagination rejected with 400
+    const badPage = await fetch(`${baseUrl}/orders?page=0`, {
+      headers: { Authorization: `Bearer ${userA.token}` },
+    });
+    assert.equal(badPage.status, 400);
+
+    const badLimit = await fetch(`${baseUrl}/orders?limit=100`, {
+      headers: { Authorization: `Bearer ${userA.token}` },
+    });
+    assert.equal(badLimit.status, 400);
+
+    // Page 1, limit 1 returns newest order (o2) and total 2
+    const page1Res = await fetch(`${baseUrl}/orders?page=1&limit=1`, {
+      headers: { Authorization: `Bearer ${userA.token}` },
+    });
+    assert.equal(page1Res.status, 200);
+    const page1 = (await page1Res.json()) as {
+      orders: Array<{ id: string; userId: string }>;
+      pagination: { page: number; limit: number; total: number; totalPages: number };
+    };
+    assert.equal(page1.orders.length, 1);
+    assert.equal(page1.orders[0]!.id, o2.id);
+    assert.equal(page1.pagination.total, 2);
+    assert.equal(page1.pagination.totalPages, 2);
+
+    // Page 2 returns older order (o1) and never includes userB's order (ob)
+    const page2Res = await fetch(`${baseUrl}/orders?page=2&limit=1`, {
+      headers: { Authorization: `Bearer ${userA.token}` },
+    });
+    assert.equal(page2Res.status, 200);
+    const page2 = (await page2Res.json()) as typeof page1;
+    assert.equal(page2.orders.length, 1);
+    assert.equal(page2.orders[0]!.id, o1.id);
+    assert.notEqual(page2.orders[0]!.id, ob.id);
+  });
 });

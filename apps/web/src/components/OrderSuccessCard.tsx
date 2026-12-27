@@ -3,12 +3,14 @@ import type { OrderResponse } from "@bitebridge/shared";
 
 interface OrderSuccessCardProps {
   order: OrderResponse;
+  onTrackOrder: (orderId: string) => void;
   onBrowseAgain: () => void;
   onOpenWorkspace: () => void;
 }
 
 export function OrderSuccessCard({
   order,
+  onTrackOrder,
   onBrowseAgain,
   onOpenWorkspace,
 }: OrderSuccessCardProps): React.JSX.Element {
@@ -66,7 +68,10 @@ export function OrderSuccessCard({
       </div>
 
       <div className="placeholder-actions" style={{ marginTop: "1.5rem" }}>
-        <button type="button" className="btn-primary" onClick={onBrowseAgain}>
+        <button type="button" className="btn-primary" onClick={() => onTrackOrder(order.id)}>
+          Track / Manage Order
+        </button>
+        <button type="button" className="btn-secondary" onClick={onBrowseAgain}>
           Browse Restaurants
         </button>
         <button type="button" className="btn-secondary" onClick={onOpenWorkspace}>

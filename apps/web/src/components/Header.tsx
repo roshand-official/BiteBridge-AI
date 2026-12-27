@@ -1,7 +1,7 @@
 import React from "react";
 import { useAuth } from "../context/AuthContext.js";
 
-export type ActiveTab = "browse" | "workspace" | "profile";
+export type ActiveTab = "browse" | "orders" | "workspace" | "profile";
 
 interface HeaderProps {
   activeTab: ActiveTab;
@@ -41,6 +41,13 @@ export function Header({
                 onClick={() => onSelectTab("browse")}
               >
                 Browse &amp; Cart{cartItemCount > 0 ? ` (${cartItemCount})` : ""}
+              </button>
+              <button
+                type="button"
+                className={`btn-nav ${activeTab === "orders" ? "active" : ""}`}
+                onClick={() => onSelectTab("orders")}
+              >
+                My Orders
               </button>
               <button
                 type="button"

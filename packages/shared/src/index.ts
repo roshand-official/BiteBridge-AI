@@ -423,6 +423,18 @@ export const OrderResponseSchema = z.object({
 });
 export type OrderResponse = z.infer<typeof OrderResponseSchema>;
 
+export const OrderHistoryQuerySchema = z.object({
+  page: queryNumber(z.number().int().min(1)).default(1),
+  limit: queryNumber(z.number().int().min(1).max(50)).default(20),
+});
+export type OrderHistoryQuery = z.infer<typeof OrderHistoryQuerySchema>;
+
+export const OrderHistoryResponseSchema = z.object({
+  orders: z.array(OrderResponseSchema),
+  pagination: PaginationMetaSchema,
+});
+export type OrderHistoryResponse = z.infer<typeof OrderHistoryResponseSchema>;
+
 export const EvalTokenRequestSchema = z
   .object({
     diet: DietSchema,

@@ -4,10 +4,13 @@ import type { PrismaClient } from "@bitebridge/db";
 import {
   ConfirmHighValueOrderRequestSchema,
   HIGH_VALUE_ORDER_THRESHOLD,
+  OrderHistoryQuerySchema,
   OrderParamsSchema,
   PlaceOrderRequestSchema,
   type ConfirmHighValueOrderRequest,
   type ConfirmHighValueOrderResponse,
+  type OrderHistoryQuery,
+  type OrderHistoryResponse,
   type OrderParams,
   type OrderPreviewResponse,
   type PlaceOrderRequest,
@@ -476,6 +479,44 @@ export function createOrdersRouter(env: ApiEnv, prisma: PrismaClient): Router {
         );
 
         res.status(201).json(toOrderResponse(createdOrder));
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  router.get(
+    "/orders",
+    authenticate,
+    validateRequest({ query: OrderHistoryQuerySchema }),
+    async (req, res, next) => {
+      try {
+        const userId = req.auth!.userId;
+        const query = req.query as unknown as OrderHistoryQuery;
+        const skip = (query.page - 1) * query.limit;
+
+        const [total, orders] = await Promise.all([
+          prisma.order.count({ where: { userId } }),
+          prisma.order.findMany({
+            where: { userId },
+            include: { items: true },
+            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+            skip,
+            take: query.limit,
+          }),
+        ]);
+
+        const response: OrderHistoryResponse = {
+          orders: orders.map(toOrderResponse),
+          pagination: {
+            page: query.page,
+            limit: query.limit,
+            total,
+            totalPages: total === 0 ? 0 : Math.ceil(total / query.limit),
+          },
+        };
+
+        res.status(200).json(response);
       } catch (error) {
         next(error);
       }
