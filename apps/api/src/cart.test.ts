@@ -628,5 +628,29 @@ describe("BiteBridge Commerce API — Cart Management", () => {
     const expectedVersion = statuses[1] === 200 ? 3 : 2;
     assert.equal(finalCart.version, expectedVersion);
     assert.ok([3, 4].includes(finalCart.items[0]!.quantity));
+
+    // Regression: concurrent first-time cart adds across DIFFERENT users must not trigger 409 conflicts
+    const userC = await registerUser({ prefix: "isoC", diet: "veg" });
+    const userD = await registerUser({ prefix: "isoD", diet: "veg" });
+    const [addC, addD] = await Promise.all([
+      fetch(`${baseUrl}/cart/items`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${userC.token}`,
+        },
+        body: JSON.stringify({ dishId: dishIds.aVegJain, quantity: 1 }),
+      }),
+      fetch(`${baseUrl}/cart/items`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${userD.token}`,
+        },
+        body: JSON.stringify({ dishId: dishIds.aVegSecond, quantity: 1 }),
+      }),
+    ]);
+    assert.equal(addC.status, 200);
+    assert.equal(addD.status, 200);
   });
 });

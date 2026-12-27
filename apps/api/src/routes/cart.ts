@@ -65,6 +65,13 @@ function assertCartEligibility(
   }
 }
 
+async function lockUserForCartMutation(
+  tx: Prisma.TransactionClient,
+  userId: string,
+): Promise<void> {
+  await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR NO KEY UPDATE`;
+}
+
 async function bumpCartVersion(
   tx: Prisma.TransactionClient,
   cartId: string,
@@ -110,6 +117,7 @@ export function createCartRouter(env: ApiEnv, prisma: PrismaClient): Router {
 
         const updatedCart = await prisma.$transaction(
           async (tx) => {
+            await lockUserForCartMutation(tx, userId);
             const [profile, dish, existingCart] = await Promise.all([
               loadUserGuardrailProfile(tx, userId),
               tx.dish.findUnique({
@@ -212,7 +220,6 @@ export function createCartRouter(env: ApiEnv, prisma: PrismaClient): Router {
             }
             return refreshed;
           },
-          { isolationLevel: "Serializable" },
         );
 
         res.status(200).json(toCartResponse(updatedCart));
@@ -237,6 +244,7 @@ export function createCartRouter(env: ApiEnv, prisma: PrismaClient): Router {
 
         const updatedCart = await prisma.$transaction(
           async (tx) => {
+            await lockUserForCartMutation(tx, userId);
             const [profile, existingCart] = await Promise.all([
               loadUserGuardrailProfile(tx, userId),
               loadActiveCart(tx, userId),
@@ -283,7 +291,6 @@ export function createCartRouter(env: ApiEnv, prisma: PrismaClient): Router {
             }
             return refreshed;
           },
-          { isolationLevel: "Serializable" },
         );
 
         res.status(200).json(toCartResponse(updatedCart));
@@ -304,6 +311,7 @@ export function createCartRouter(env: ApiEnv, prisma: PrismaClient): Router {
 
         const updatedCart = await prisma.$transaction(
           async (tx) => {
+            await lockUserForCartMutation(tx, userId);
             const existingCart = await loadActiveCart(tx, userId);
             if (!existingCart) {
               throw new AppError(404, "CART_ITEM_NOT_FOUND", "Item not found in cart");
@@ -325,7 +333,6 @@ export function createCartRouter(env: ApiEnv, prisma: PrismaClient): Router {
 
             return loadActiveCart(tx, userId);
           },
-          { isolationLevel: "Serializable" },
         );
 
         res.status(200).json(updatedCart ? toCartResponse(updatedCart) : toEmptyCartResponse());
@@ -341,6 +348,7 @@ export function createCartRouter(env: ApiEnv, prisma: PrismaClient): Router {
 
       const updatedCart = await prisma.$transaction(
         async (tx) => {
+          await lockUserForCartMutation(tx, userId);
           const existingCart = await loadActiveCart(tx, userId);
           if (!existingCart) {
             return null;
@@ -358,7 +366,6 @@ export function createCartRouter(env: ApiEnv, prisma: PrismaClient): Router {
 
           return loadActiveCart(tx, userId);
         },
-        { isolationLevel: "Serializable" },
       );
 
       res.status(200).json(updatedCart ? toCartResponse(updatedCart) : toEmptyCartResponse());
