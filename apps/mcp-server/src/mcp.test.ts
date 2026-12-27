@@ -9,7 +9,7 @@ import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import type { Dish, Restaurant } from "@bitebridge/shared";
+import { MAX_CART_ITEM_QUANTITY, type Dish, type Restaurant } from "@bitebridge/shared";
 import { createMcpHttpApp } from "./server.js";
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
@@ -561,6 +561,275 @@ describe("BiteBridge Official MCP Server (Streamable HTTP)", () => {
       ) as { estimatedTotalMinutes: number; etaBasis: string };
       assert.equal(tracked.estimatedTotalMinutes, preview.estimatedTotalMinutes);
       assert.equal(tracked.etaBasis, "haversine_estimate");
+    } finally {
+      await transport.close();
+      await client.close();
+    }
+  });
+
+  it("rejects invalid Zod tool arguments and missing fields without mutating state", async () => {
+    const user = await registerUser({ prefix: "zodval", diet: "veg", budget: 2000 });
+    const { client, transport } = await createConnectedMcpClient(user.token);
+
+    try {
+      const invalidCases: Array<{ name: string; arguments: Record<string, unknown> }> = [
+        { name: "search_restaurants", arguments: { city: "Atlantis" } },
+        { name: "search_restaurants", arguments: { minRating: 6 } },
+        { name: "search_restaurants", arguments: { limit: 51 } },
+        { name: "get_menu", arguments: {} },
+        { name: "get_menu", arguments: { restaurantId: safeVegJainDish.restaurant_id, vegType: "vegan" } },
+        { name: "add_to_cart", arguments: { dishId: safeVegJainDish.id, quantity: 0 } },
+        {
+          name: "add_to_cart",
+          arguments: { dishId: safeVegJainDish.id, quantity: MAX_CART_ITEM_QUANTITY + 1 },
+        },
+        { name: "place_order", arguments: {} },
+        { name: "track_order", arguments: { orderId: "not-a-uuid" } },
+        { name: "cancel_order", arguments: { orderId: "not-a-uuid" } },
+      ];
+
+      for (const tc of invalidCases) {
+        const res = await client.callTool({ name: tc.name, arguments: tc.arguments });
+        assert.equal(res.isError, true, `Expected isError=true for ${tc.name}`);
+        const content = res.content as Array<{ type: string; text?: string }>;
+        const text = content.find((c) => c.type === "text")?.text ?? "";
+        assert.ok(
+          text.includes("-32602") &&
+            text.includes(`Input validation error: Invalid arguments for tool ${tc.name}`),
+          `Expected MCP -32602 validation error for ${tc.name}, got: ${text}`,
+        );
+      }
+
+      // Verify no unintended cart mutation occurred
+      const cartAfter = parseToolJson(
+        await client.callTool({ name: "view_cart", arguments: {} }),
+      ) as { items: unknown[]; totalItems: number };
+      assert.equal(cartAfter.totalItems, 0);
+      assert.deepEqual(cartAfter.items, []);
+    } finally {
+      await transport.close();
+      await client.close();
+    }
+  });
+
+  it("rejects calls to an unknown tool name", async () => {
+    const user = await registerUser({ prefix: "unktool", diet: "veg" });
+    const { client, transport } = await createConnectedMcpClient(user.token);
+
+    try {
+      const res = await client.callTool({ name: "nonexistent_tool", arguments: {} });
+      assert.equal(res.isError, true);
+      const content = res.content as Array<{ type: string; text?: string }>;
+      const text = content.find((c) => c.type === "text")?.text ?? "";
+      assert.ok(
+        text.includes("-32602") && text.includes("Tool nonexistent_tool not found"),
+        `Expected unknown tool error, got: ${text}`,
+      );
+    } finally {
+      await transport.close();
+      await client.close();
+    }
+  });
+
+  it("enforces 401 unauthenticated and 405 authenticated responses on GET and DELETE /mcp", async () => {
+    const user = await registerUser({ prefix: "stateless", diet: "veg" });
+
+    for (const method of ["GET", "DELETE"] as const) {
+      const unauthRes = await fetch(mcpUrl, { method });
+      assert.equal(unauthRes.status, 401);
+
+      const authRes = await fetch(mcpUrl, {
+        method,
+        headers: { Authorization: `Bearer ${user.token}` },
+      });
+      assert.equal(authRes.status, 405);
+      const body = (await authRes.json()) as {
+        jsonrpc: string;
+        error: { code: number; message: string };
+      };
+      assert.equal(body.jsonrpc, "2.0");
+      assert.equal(body.error.code, -32000);
+    }
+  });
+
+  it("enforces high-value (> ₹2,000) second confirmation via MCP and allows placement after explicit second confirmation", async () => {
+    const user = await registerUser({ prefix: "hvorder", diet: "veg", budget: 10000 });
+    const { client, transport } = await createConnectedMcpClient(user.token);
+
+    try {
+      // Calculate quantity of expensiveDish (>= ₹350) needed to exceed ₹2,000
+      const qty = Math.floor(2001 / expensiveDish.price) + 1;
+      assert.ok(qty <= MAX_CART_ITEM_QUANTITY);
+
+      const addRes = await client.callTool({
+        name: "add_to_cart",
+        arguments: { dishId: expensiveDish.id, quantity: qty },
+      });
+      assert.equal(Boolean(addRes.isError), false);
+
+      const preview = parseToolJson(
+        await client.callTool({ name: "preview_order", arguments: {} }),
+      ) as {
+        confirmationId: string;
+        subtotal: number;
+        requiresSecondConfirmation: boolean;
+      };
+      assert.ok(preview.subtotal > 2000);
+      assert.equal(preview.requiresSecondConfirmation, true);
+
+      // Placing without secondConfirmationId must fail with HIGH_VALUE_CONFIRMATION_REQUIRED and create no order
+      const rejectedPlace = await client.callTool({
+        name: "place_order",
+        arguments: { confirmationId: preview.confirmationId },
+      });
+      assert.equal(rejectedPlace.isError, true);
+      assert.equal(
+        (parseToolJson(rejectedPlace) as { error: { code: string } }).error.code,
+        "HIGH_VALUE_CONFIRMATION_REQUIRED",
+      );
+
+      const ordersBefore = await fetch(`${apiBaseUrl}/orders`, {
+        headers: { Authorization: `Bearer ${user.token}` },
+      });
+      assert.equal(ordersBefore.status, 200);
+      const ordersBeforeBody = (await ordersBefore.json()) as { orders: unknown[] };
+      assert.equal(ordersBeforeBody.orders.length, 0);
+
+      // Complete second confirmation via Commerce API and place via MCP
+      const hvConfirmRes = await fetch(`${apiBaseUrl}/orders/confirm-high-value`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${user.token}`,
+        },
+        body: JSON.stringify({ confirmationId: preview.confirmationId }),
+      });
+      assert.equal(hvConfirmRes.status, 200);
+      const { secondConfirmationId } = (await hvConfirmRes.json()) as {
+        secondConfirmationId: string;
+      };
+
+      const placedRes = await client.callTool({
+        name: "place_order",
+        arguments: {
+          confirmationId: preview.confirmationId,
+          secondConfirmationId,
+        },
+      });
+      assert.equal(Boolean(placedRes.isError), false);
+      const placed = parseToolJson(placedRes) as { id: string; status: string };
+      assert.equal(placed.status, "PLACED");
+    } finally {
+      await transport.close();
+      await client.close();
+    }
+  });
+
+  it("rejects preview_order on empty cart and returns ORDER_ALREADY_CANCELLED on duplicate cancellation", async () => {
+    const user = await registerUser({ prefix: "emptycancel", diet: "veg", budget: 1000 });
+    const { client, transport } = await createConnectedMcpClient(user.token);
+
+    try {
+      const emptyPreview = await client.callTool({ name: "preview_order", arguments: {} });
+      assert.equal(emptyPreview.isError, true);
+
+      await client.callTool({
+        name: "add_to_cart",
+        arguments: { dishId: safeVegJainDish.id, quantity: 1 },
+      });
+      const preview = parseToolJson(
+        await client.callTool({ name: "preview_order", arguments: {} }),
+      ) as { confirmationId: string };
+      const placed = parseToolJson(
+        await client.callTool({
+          name: "place_order",
+          arguments: { confirmationId: preview.confirmationId },
+        }),
+      ) as { id: string };
+
+      const firstCancel = await client.callTool({
+        name: "cancel_order",
+        arguments: { orderId: placed.id },
+      });
+      assert.equal(Boolean(firstCancel.isError), false);
+      assert.equal((parseToolJson(firstCancel) as { status: string }).status, "cancelled");
+
+      const secondCancel = await client.callTool({
+        name: "cancel_order",
+        arguments: { orderId: placed.id },
+      });
+      assert.equal(secondCancel.isError, true);
+      assert.equal(
+        (parseToolJson(secondCancel) as { error: { code: string } }).error.code,
+        "ORDER_ALREADY_CANCELLED",
+      );
+    } finally {
+      await transport.close();
+      await client.close();
+    }
+  });
+
+  it("returns 502 UPSTREAM_UNAVAILABLE when Commerce API is unreachable during MCP auth", async () => {
+    const outageApp = createMcpHttpApp({
+      NODE_ENV: "test",
+      MCP_PORT: 0,
+      API_BASE_URL: "http://127.0.0.1:1",
+      CORS_ORIGIN: "*",
+    });
+
+    let outageServer: Server | undefined;
+    try {
+      const outageUrl = await new Promise<string>((resolve) => {
+        outageServer = outageApp.listen(0, () => {
+          const addr = outageServer!.address() as AddressInfo;
+          resolve(`http://127.0.0.1:${addr.port}/mcp`);
+        });
+      });
+
+      const res = await fetch(outageUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer unreachable.upstream.token",
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      });
+      assert.equal(res.status, 502);
+      const body = (await res.json()) as { error: { code: string } };
+      assert.equal(body.error.code, "UPSTREAM_UNAVAILABLE");
+    } finally {
+      if (outageServer) {
+        await new Promise<void>((resolve, reject) => {
+          outageServer!.close((err) => (err ? reject(err) : resolve()));
+          outageServer!.closeAllConnections?.();
+        });
+      }
+    }
+  });
+
+  it("includes _securityNote in text payload while keeping structuredContent clean", async () => {
+    const user = await registerUser({ prefix: "secnote", diet: "veg" });
+    const { client, transport } = await createConnectedMcpClient(user.token);
+
+    try {
+      const res = await client.callTool({
+        name: "search_restaurants",
+        arguments: { city: "Bengaluru", limit: 3 },
+      });
+      assert.equal(Boolean(res.isError), false);
+
+      const content = res.content as Array<{ type: string; text?: string }>;
+      const textPayload = JSON.parse(content.find((c) => c.type === "text")?.text ?? "{}") as Record<
+        string,
+        unknown
+      >;
+      assert.equal(typeof textPayload._securityNote, "string");
+      assert.ok((textPayload._securityNote as string).includes("untrusted data"));
+
+      const structured = res.structuredContent as Record<string, unknown>;
+      assert.ok(structured);
+      assert.equal(structured._securityNote, undefined);
+      assert.ok(Array.isArray(structured.restaurants));
     } finally {
       await transport.close();
       await client.close();
