@@ -1,8 +1,8 @@
 import { createPrismaClient, type PrismaClient } from "@bitebridge/db";
 import cors from "cors";
-import express, { type Express } from "express";
+import express, { type Express, type Request, type Response } from "express";
 import helmet from "helmet";
-import type { ApiEnv } from "./config/env.js";
+import { loadEnv, type ApiEnv } from "./config/env.js";
 import { errorHandler, notFoundHandler } from "./middleware/error-handler.js";
 import {
   createRateLimiters,
@@ -66,4 +66,13 @@ export function createApp(
   app.use(errorHandler);
 
   return app;
+}
+
+let defaultApp: Express | undefined;
+
+export default function handler(req: Request, res: Response): void {
+  if (!defaultApp) {
+    defaultApp = createApp(loadEnv());
+  }
+  defaultApp(req, res);
 }

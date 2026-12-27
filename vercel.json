@@ -11,14 +11,14 @@
     "api": {
       "root": "apps/api",
       "framework": "express",
-      "entrypoint": "src/vercel.ts",
+      "entrypoint": "src/app.ts",
       "installCommand": "pnpm install --frozen-lockfile",
       "buildCommand": "pnpm --filter @bitebridge/shared build && pnpm --filter @bitebridge/db build && pnpm --filter @bitebridge/core build && pnpm --filter @bitebridge/agent build && pnpm --filter @bitebridge/api build"
     },
     "mcp-server": {
       "root": "apps/mcp-server",
       "framework": "express",
-      "entrypoint": "src/vercel.ts",
+      "entrypoint": "src/server.ts",
       "installCommand": "pnpm install --frozen-lockfile",
       "buildCommand": "pnpm --filter @bitebridge/shared build && pnpm --filter @bitebridge/db build && pnpm --filter @bitebridge/core build && pnpm --filter @bitebridge/mcp-server build",
       "bindings": [

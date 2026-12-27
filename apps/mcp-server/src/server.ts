@@ -9,6 +9,7 @@ import {
   type AuthenticatedUserContext,
 } from "./api-client.js";
 import {
+  loadEnv,
   normalizeRequestOrigin,
   parseAllowedCorsOrigins,
   type McpEnv,
@@ -264,4 +265,13 @@ export function mcpErrorHandler(
     },
     id: null,
   });
+}
+
+let defaultMcpApp: Express | undefined;
+
+export default function handler(req: Request, res: Response): void {
+  if (!defaultMcpApp) {
+    defaultMcpApp = createMcpHttpApp(loadEnv());
+  }
+  defaultMcpApp(req, res);
 }
