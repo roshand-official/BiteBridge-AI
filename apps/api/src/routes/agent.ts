@@ -12,6 +12,7 @@ import {
 import type { ApiEnv } from "../config/env.js";
 import { createAuthenticateMiddleware } from "../middleware/authenticate.js";
 import { AppError } from "../middleware/error-handler.js";
+import type { ApiRateLimiters } from "../middleware/rate-limit.js";
 import { validateRequest } from "../middleware/validate-request.js";
 import { toUserProfileResponse } from "../utils/serializers.js";
 
@@ -33,7 +34,11 @@ function buildProfileSignature(
   });
 }
 
-export function createAgentRouter(env: ApiEnv, prisma: PrismaClient): Router {
+export function createAgentRouter(
+  env: ApiEnv,
+  prisma: PrismaClient,
+  limiters?: Pick<ApiRateLimiters, "agentIp" | "agentUser">,
+): Router {
   const router = Router();
   const authenticate = createAuthenticateMiddleware(env);
   const sessions = new Map<string, AgentSessionEntry>();
@@ -110,6 +115,7 @@ export function createAgentRouter(env: ApiEnv, prisma: PrismaClient): Router {
   router.post(
     "/agent/chat",
     authenticate,
+    ...(limiters ? [limiters.agentUser, limiters.agentIp] : []),
     validateRequest({ body: AgentChatRequestSchema }),
     async (req, res, next) => {
       try {

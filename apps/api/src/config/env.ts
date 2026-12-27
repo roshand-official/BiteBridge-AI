@@ -9,10 +9,45 @@ const rootEnvPath = path.resolve(currentDir, "../../../../.env");
 dotenv.config({ path: rootEnvPath });
 dotenv.config();
 
+const TrustProxySchema = z.preprocess(
+  (val) => {
+    if (typeof val === "string") {
+      const trimmed = val.trim();
+      return trimmed === "" ? undefined : trimmed;
+    }
+    return val;
+  },
+  z
+    .union([
+      z.literal(false),
+      z.literal("false").transform(() => false as const),
+      z.enum(["loopback", "linklocal", "uniquelocal"]),
+      z.coerce
+        .number()
+        .int()
+        .min(0, "TRUST_PROXY hop count must be >= 0")
+        .max(10, "TRUST_PROXY hop count must be <= 10"),
+    ])
+    .default(false),
+);
+
+const OptionalBooleanSchema = z.preprocess((val) => {
+  if (val === undefined || val === "") return undefined;
+  if (typeof val === "boolean") return val;
+  if (typeof val === "string") {
+    const normalized = val.trim().toLowerCase();
+    if (normalized === "true") return true;
+    if (normalized === "false") return false;
+  }
+  return val;
+}, z.boolean().optional());
+
 const EnvSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   API_PORT: z.coerce.number().int().positive().default(4000),
   CORS_ORIGIN: z.string().default("http://localhost:5173"),
+  TRUST_PROXY: TrustProxySchema,
+  RATE_LIMIT_ENABLED: OptionalBooleanSchema,
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
   JWT_SECRET: z.string().min(32, "JWT_SECRET must be at least 32 characters"),
   JWT_EXPIRES_IN: z.string().min(1).default("1h"),

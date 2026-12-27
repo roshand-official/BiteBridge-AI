@@ -9,16 +9,22 @@ import {
 } from "@bitebridge/shared";
 import type { ApiEnv } from "../config/env.js";
 import { AppError } from "../middleware/error-handler.js";
+import type { ApiRateLimiters } from "../middleware/rate-limit.js";
 import { validateRequest } from "../middleware/validate-request.js";
 import { signAuthToken } from "../utils/jwt.js";
 import { hashPassword, verifyPassword } from "../utils/password.js";
 import { toPublicUser, toUserProfileResponse } from "../utils/serializers.js";
 
-export function createAuthRouter(env: ApiEnv, prisma: PrismaClient): Router {
+export function createAuthRouter(
+  env: ApiEnv,
+  prisma: PrismaClient,
+  limiters?: Pick<ApiRateLimiters, "loginIp" | "loginAccount" | "registerIp">,
+): Router {
   const router = Router();
 
   router.post(
     "/auth/register",
+    ...(limiters ? [limiters.registerIp] : []),
     validateRequest({ body: RegisterRequestSchema }),
     async (req, res, next) => {
       try {
@@ -82,6 +88,7 @@ export function createAuthRouter(env: ApiEnv, prisma: PrismaClient): Router {
 
   router.post(
     "/auth/login",
+    ...(limiters ? [limiters.loginIp, limiters.loginAccount] : []),
     validateRequest({ body: LoginRequestSchema }),
     async (req, res, next) => {
       try {

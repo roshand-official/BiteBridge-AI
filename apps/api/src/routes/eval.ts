@@ -8,6 +8,7 @@ import {
 } from "@bitebridge/shared";
 import type { ApiEnv } from "../config/env.js";
 import { AppError } from "../middleware/error-handler.js";
+import type { ApiRateLimiters } from "../middleware/rate-limit.js";
 import { validateRequest } from "../middleware/validate-request.js";
 import { signAuthToken } from "../utils/jwt.js";
 import { hashPassword } from "../utils/password.js";
@@ -47,12 +48,17 @@ function createEvalAuthMiddleware(env: ApiEnv) {
   };
 }
 
-export function createEvalRouter(env: ApiEnv, prisma: PrismaClient): Router {
+export function createEvalRouter(
+  env: ApiEnv,
+  prisma: PrismaClient,
+  limiters?: Pick<ApiRateLimiters, "evalIp">,
+): Router {
   const router = Router();
   const authorizeEval = createEvalAuthMiddleware(env);
 
   router.post(
     "/api/eval/token",
+    ...(limiters ? [limiters.evalIp] : []),
     authorizeEval,
     validateRequest({ body: EvalTokenRequestSchema }),
     async (req, res, next) => {

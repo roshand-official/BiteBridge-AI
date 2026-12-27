@@ -3,6 +3,10 @@ import cors from "cors";
 import express, { type Express } from "express";
 import type { ApiEnv } from "./config/env.js";
 import { errorHandler, notFoundHandler } from "./middleware/error-handler.js";
+import {
+  createRateLimiters,
+  type RateLimitConfigOverrides,
+} from "./middleware/rate-limit.js";
 import { createAgentRouter } from "./routes/agent.js";
 import { createAuthRouter } from "./routes/auth.js";
 import { createCartRouter } from "./routes/cart.js";
@@ -12,9 +16,20 @@ import { createOrdersRouter } from "./routes/orders.js";
 import { createProfileRouter } from "./routes/profile.js";
 import { createRestaurantsRouter } from "./routes/restaurants.js";
 
-export function createApp(env: ApiEnv, prismaClient?: PrismaClient): Express {
+export interface CreateAppOptions {
+  rateLimits?: RateLimitConfigOverrides;
+}
+
+export function createApp(
+  env: ApiEnv,
+  prismaClient?: PrismaClient,
+  options?: CreateAppOptions,
+): Express {
   const prisma = prismaClient ?? createPrismaClient({ databaseUrl: env.DATABASE_URL });
   const app = express();
+  const limiters = createRateLimiters(env, options?.rateLimits);
+
+  app.set("trust proxy", env.TRUST_PROXY);
 
   app.use(
     cors({
@@ -25,9 +40,9 @@ export function createApp(env: ApiEnv, prismaClient?: PrismaClient): Express {
   app.use(express.json({ limit: "1mb" }));
 
   app.use(createHealthRouter(env));
-  app.use(createAuthRouter(env, prisma));
-  app.use(createAgentRouter(env, prisma));
-  app.use(createEvalRouter(env, prisma));
+  app.use(createAuthRouter(env, prisma, limiters));
+  app.use(createAgentRouter(env, prisma, limiters));
+  app.use(createEvalRouter(env, prisma, limiters));
   app.use(createProfileRouter(env, prisma));
   app.use(createRestaurantsRouter(env, prisma));
   app.use(createCartRouter(env, prisma));
